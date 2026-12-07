@@ -68,7 +68,7 @@ public partial class Stats
 		}
 		if (hashSet.Count == 0)
 		{
-			foreach (Player item in MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>())
+			foreach (Player item in PuckApi.GetPlayers())
 			{
 				if (item == null || !item || item.Team != team)
 				{
@@ -79,7 +79,7 @@ public partial class Stats
 				{
 					continue;
 				}
-				string text = item.SteamId.Value.ToString();
+				string text = PuckApi.SteamId(item);
 				if (!string.IsNullOrWhiteSpace(text))
 				{
 					hashSet.Add(text);

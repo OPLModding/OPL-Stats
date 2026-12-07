@@ -246,7 +246,7 @@ public partial class Stats
 	private static long ComputeLiveBoxscoreRosterFingerprint()
 	{
 		long num = -3750763034362895579L;
-		List<Player> players = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>();
+		List<Player> players = PuckApi.GetPlayers();
 		MixHash(ref num, players.Count);
 		long num2 = 0L;
 		long num3 = 0L;
@@ -257,11 +257,11 @@ public partial class Stats
 				continue;
 			}
 			long num4 = -3750763034362895579L;
-			MixHash(ref num4, item.SteamId.Value.ToString());
-			MixHash(ref num4, item.Username.Value.ToString());
+			MixHash(ref num4, PuckApi.SteamId(item));
+			MixHash(ref num4, PuckApi.Username(item));
 			MixHash(ref num4, (int)item.Team);
 			MixHash(ref num4, GetPlayerPosition(item));
-			MixHash(ref num4, item.Number.Value);
+			MixHash(ref num4, PuckApi.Number(item));
 			MixHash(ref num4, PlayerFunc.IsPlayerPlaying(item) ? 1 : 0);
 			num2 ^= num4;
 			num3 += num4;

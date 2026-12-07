@@ -684,7 +684,7 @@ public partial class Stats
 					string dataName = "oomtm450_statsEXIT" + playByPlayEvent7.PlayerSteamId;
 					value = _exits[playByPlayEvent7.PlayerSteamId];
 					QueueStatUpdate(dataName, value.ToString());
-					Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playByPlayEvent7.PlayerSteamId);
+					Player playerBySteamId = PuckApi.GetPlayerBySteamId(playByPlayEvent7.PlayerSteamId);
 					if (playerBySteamId != null && (bool)playerBySteamId)
 					{
 						PlayerTeam value2 = playerBySteamId.Team;
@@ -710,7 +710,7 @@ public partial class Stats
 				string dataName3 = "oomtm450_statsENTRY" + playByPlayEvent7.PlayerSteamId;
 				value = _entries[playByPlayEvent7.PlayerSteamId];
 				QueueStatUpdate(dataName3, value.ToString());
-				Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playByPlayEvent7.PlayerSteamId);
+				Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(playByPlayEvent7.PlayerSteamId);
 				if (playerBySteamId2 != null && (bool)playerBySteamId2)
 				{
 					PlayerTeam value3 = playerBySteamId2.Team;

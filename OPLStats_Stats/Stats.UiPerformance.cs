@@ -88,7 +88,7 @@ public partial class Stats
 
     private static void ScheduleTooltipRender()
     {
-        VisualElement root = MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+        VisualElement root = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
         if (_pendingTooltipRender != null && ReferenceEquals(_tooltipRenderRoot, root)) return;
         _pendingTooltipRender?.Pause();
         _pendingTooltipRender = null;

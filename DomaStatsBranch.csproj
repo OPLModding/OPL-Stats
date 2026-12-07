@@ -47,6 +47,16 @@
       <HintPath>$(PuckManagedDir)\Puck.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Puck.Core">
+      <HintPath>$(PuckManagedDir)\Puck.Core.dll</HintPath>
+      <Aliases>PuckCore</Aliases>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Puck.UI">
+      <HintPath>$(PuckManagedDir)\Puck.UI.dll</HintPath>
+      <Aliases>PuckUI</Aliases>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Unity.Collections">
       <HintPath>$(PuckManagedDir)\Unity.Collections.dll</HintPath>
       <Private>false</Private>

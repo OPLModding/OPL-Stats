@@ -240,7 +240,7 @@ public partial class Stats
 		public HashSet<int> OwnGoalShotEventIds { get; } = new HashSet<int>();
 	}
 
-	internal class BoxscoreOverlayView : UIView
+	internal class BoxscoreOverlayView : CurrentUIView
 	{
 	}
 

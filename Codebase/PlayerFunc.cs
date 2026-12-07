@@ -33,12 +33,12 @@ public class PlayerFunc
 
 	public static Player GetTeamGoalie(PlayerTeam team)
 	{
-		return MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayersByTeam(team).FirstOrDefault((Player x) => x.Role == PlayerRole.Goalie);
+		return PuckApi.GetPlayersByTeam(team).FirstOrDefault((Player x) => x.Role == PlayerRole.Goalie);
 	}
 
 	public static Player GetOtherTeamGoalie(PlayerTeam team)
 	{
-		return MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayersByTeam(TeamFunc.GetOtherTeam(team)).FirstOrDefault((Player x) => x.Role == PlayerRole.Goalie);
+		return PuckApi.GetPlayersByTeam(TeamFunc.GetOtherTeam(team)).FirstOrDefault((Player x) => x.Role == PlayerRole.Goalie);
 	}
 
 	public static bool IsRole(PlayerPosition pPosition, PlayerRole role, bool hasToBeClaimed = true)

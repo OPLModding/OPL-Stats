@@ -50,7 +50,7 @@ public partial class Stats
 	{
 		if (livePlayer != null && (bool)livePlayer)
 		{
-			return StripHtmlTags(livePlayer.Username.Value.ToString());
+			return StripHtmlTags(PuckApi.Username(livePlayer));
 		}
 		PlayByPlayEvent playByPlayEvent = _playByPlayEvents.LastOrDefault((PlayByPlayEvent e) => e.PlayerSteamId == playerSteamId && !string.IsNullOrEmpty(e.PlayerName));
 		if (playByPlayEvent != null && !string.IsNullOrEmpty(playByPlayEvent.PlayerName))
@@ -179,7 +179,7 @@ public partial class Stats
 		num3 -= (double)snapshot.Turnovers * 5.0;
 		num3 += (double)snapshot.Exits;
 		num3 += (double)snapshot.Entries;
-		if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Intermission)
+		if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Intermission)
 		{
 			num3 *= num2;
 		}
@@ -274,6 +274,7 @@ public partial class Stats
 		AddKeys(_plusMinus.Keys);
 		AddKeys(dictionary3.Keys);
 		AddKeys(dictionary4.Keys);
+		AddKeys(PuckApi.GetOfficialPlayerSteamIds());
 		foreach (PlayByPlayEvent playByPlayEvent in _playByPlayEvents)
 		{
 			if (!string.IsNullOrWhiteSpace(playByPlayEvent.PlayerSteamId))
@@ -281,28 +282,55 @@ public partial class Stats
 				hashSet.Add(playByPlayEvent.PlayerSteamId);
 			}
 		}
-		List<Player> players = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>();
+		List<Player> players = PuckApi.GetPlayers();
 		foreach (Player item2 in players)
 		{
 			if (item2 != null && (bool)item2)
 			{
-				hashSet.Add(item2.SteamId.Value.ToString());
+				hashSet.Add(PuckApi.SteamId(item2));
 			}
 		}
 		foreach (string item3 in hashSet)
 		{
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(item3);
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(item3);
 			PlayerTeam playerTeam = ResolvePlayerTeamForBoxscore(item3, playerBySteamId);
 			string teamDisplayLabel = GetTeamDisplayLabel(playerTeam);
 			string text = ResolvePlayerPositionForBoxscore(item3, playerBySteamId);
 			bool flag = string.Equals(text, "G", StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(text) && HasTrackedGoalieStats(item3, dictionary5));
+			bool hasLiveOfficialStats = playerBySteamId != null && (bool)playerBySteamId;
+			PuckApi.OfficialPlayerStats officialPlayerStats = hasLiveOfficialStats ? null : PuckApi.GetOfficialPlayerStats(item3, playerTeam);
+			if (officialPlayerStats != null)
+			{
+				if ((playerTeam != PlayerTeam.Red && playerTeam != PlayerTeam.Blue) && (officialPlayerStats.Team == PlayerTeam.Red || officialPlayerStats.Team == PlayerTeam.Blue))
+				{
+					playerTeam = officialPlayerStats.Team;
+					teamDisplayLabel = GetTeamDisplayLabel(playerTeam);
+				}
+				if (string.IsNullOrEmpty(text) && officialPlayerStats.IsGoalie)
+				{
+					text = "G";
+					flag = true;
+				}
+			}
+			int officialGoals = hasLiveOfficialStats ? PuckApi.Goals(playerBySteamId) : (officialPlayerStats?.Goals ?? 0);
+			int officialAssists = hasLiveOfficialStats ? PuckApi.Assists(playerBySteamId) : (officialPlayerStats?.Assists ?? 0);
+			int officialShotsOnGoal = hasLiveOfficialStats ? PuckApi.ShotsOnGoal(playerBySteamId) : (officialPlayerStats?.ShotsOnGoal ?? 0);
+			int officialSaves = hasLiveOfficialStats ? PuckApi.Saves(playerBySteamId) : (officialPlayerStats?.Saves ?? 0);
+			int officialGoalsAgainst = hasLiveOfficialStats ? PuckApi.GoalsAgainst(playerBySteamId) : (officialPlayerStats?.GoalsAgainst ?? 0);
+			bool hasOfficialBoxscoreStats = hasLiveOfficialStats || officialPlayerStats != null;
 			double[] array = (_possessionTimeByZone.TryGetValue(item3, out double[] value) && value != null && value.Length >= 3) ? value : new double[3];
 			double timeOnIceSecondsValue = (_timeOnIceSeconds.TryGetValue(item3, out var value3) ? value3 : 0.0);
 			double[] array2 = NormalizeZoneTimeOnIceToTotal((_timeOnIceByZone.TryGetValue(item3, out double[] rawZoneTimeOnIce) && rawZoneTimeOnIce != null && rawZoneTimeOnIce.Length >= 3) ? rawZoneTimeOnIce : new double[3], timeOnIceSecondsValue);
 			int num = 0;
 			int num2 = 0;
 			int num3 = 0;
-			if (dictionary5.TryGetValue(item3, out var value4))
+			if (hasOfficialBoxscoreStats && (flag || officialSaves > 0 || officialGoalsAgainst > 0))
+			{
+				num2 = Math.Max(0, officialSaves);
+				num3 = Math.Max(0, officialGoalsAgainst);
+				num = num2 + num3;
+			}
+			else if (dictionary5.TryGetValue(item3, out var value4))
 			{
 				num = value4.ShotsFaced;
 				num3 = value4.GoalsAllowed;
@@ -322,19 +350,19 @@ public partial class Stats
 				TeamLabel = teamDisplayLabel,
 				Position = text,
 				IsGoalie = flag,
-				Goals = (dictionary3.TryGetValue(item3, out var value5) ? value5 : 0),
-				Assists = (dictionary4.TryGetValue(item3, out var value6) ? value6 : 0),
-				Sog = (resolvedPlayByPlaySummary.SogBySteamId.TryGetValue(item3, out var value7) ? value7 : 0),
-				IndividualCorsiFor = (_shotAttempts.TryGetValue(item3, out var value7b) ? value7b : 0),
+				Goals = (hasOfficialBoxscoreStats ? officialGoals : (dictionary3.TryGetValue(item3, out var value5) ? value5 : 0)),
+				Assists = (hasOfficialBoxscoreStats ? officialAssists : (dictionary4.TryGetValue(item3, out var value6) ? value6 : 0)),
+				Sog = (hasOfficialBoxscoreStats ? officialShotsOnGoal : (resolvedPlayByPlaySummary.SogBySteamId.TryGetValue(item3, out var value7) ? value7 : 0)),
+				IndividualCorsiFor = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.ShotAttempts : (_shotAttempts.TryGetValue(item3, out var value7b) ? value7b : 0)),
 				OnIceTeamShotAttempts = (_onIceTeamShotAttempts.TryGetValue(item3, out var value7c) ? value7c : 0),
-				Blocks = (_blocks.TryGetValue(item3, out var value8) ? value8 : 0),
-				Passes = (_passes.TryGetValue(item3, out var value9) ? value9 : 0),
+				Blocks = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.Blocks : (_blocks.TryGetValue(item3, out var value8) ? value8 : 0)),
+				Passes = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.Passes : (_passes.TryGetValue(item3, out var value9) ? value9 : 0)),
 				Exits = (_exits.TryGetValue(item3, out var value10) ? value10 : 0),
 				Entries = (_entries.TryGetValue(item3, out var value11) ? value11 : 0),
-				Hits = (_hits.TryGetValue(item3, out var value12) ? value12 : 0),
+				Hits = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.Hits : (_hits.TryGetValue(item3, out var value12) ? value12 : 0)),
 				HitsTaken = (_hitsTaken.TryGetValue(item3, out var value13) ? value13 : 0),
-				Turnovers = (_turnovers.TryGetValue(item3, out var value14) ? value14 : 0),
-				Takeaways = (_takeaways.TryGetValue(item3, out var value15) ? value15 : 0),
+				Turnovers = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.Giveaways : (_turnovers.TryGetValue(item3, out var value14) ? value14 : 0)),
+				Takeaways = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.Takeaways : (_takeaways.TryGetValue(item3, out var value15) ? value15 : 0)),
 				PuckTouches = (_puckTouches.TryGetValue(item3, out var value16) ? value16 : 0),
 				PossessionTimeSeconds = (_possessionTimeSeconds.TryGetValue(item3, out var value17) ? value17 : 0.0),
 				TimeOnIceSeconds = timeOnIceSecondsValue,
@@ -345,8 +373,8 @@ public partial class Stats
 				NeutralZoneTimeOnIceSeconds = array2[1],
 				OffensiveZoneTimeOnIceSeconds = array2[2],
 				PostHits = (_postHits.TryGetValue(item3, out var value18) ? value18 : 0),
-				FaceoffWins = (dictionary.TryGetValue(item3, out var value19) ? value19 : 0),
-				FaceoffLosses = (dictionary2.TryGetValue(item3, out var value20) ? value20 : 0),
+				FaceoffWins = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.FaceoffsWon : (dictionary.TryGetValue(item3, out var value19) ? value19 : 0)),
+				FaceoffLosses = (hasOfficialBoxscoreStats && officialPlayerStats != null ? officialPlayerStats.FaceoffsLost : (dictionary2.TryGetValue(item3, out var value20) ? value20 : 0)),
 				Xg = (expectedGoalsExportData.Enabled && expectedGoalsExportData.ShooterXgBySteamId.TryGetValue(item3, out var value21) ? value21 : 0.0),
 				PlusMinus = (flag ? 0 : (_plusMinus.TryGetValue(item3, out var value22) ? value22 : 0)),
 				ShotsFaced = num,
@@ -656,7 +684,7 @@ public partial class Stats
 					}
 					catch (Exception arg)
 					{
-						Logging.LogError($"Error reordering player {item3.Player.Username.Value}: {arg}", _clientConfig);
+						Logging.LogError($"Error reordering player {PuckApi.Username(item3.Player)}: {arg}", _clientConfig);
 					}
 				}
 			}

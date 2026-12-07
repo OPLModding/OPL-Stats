@@ -231,10 +231,10 @@ public partial class Stats
 						_sentOutOfDateMessage.Add(clientId, value9);
 					}
 					DateTime utcNow = DateTime.UtcNow;
-					if (value9 + TimeSpan.FromSeconds(900.0) < utcNow && !string.IsNullOrEmpty(MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerByClientId(clientId).Username.Value.ToString()))
+					if (value9 + TimeSpan.FromSeconds(900.0) < utcNow && !string.IsNullOrEmpty(PuckApi.Username(PuckApi.GetPlayerByClientId(clientId))))
 					{
 						Logging.Log($"Warning client {clientId} mod out of date.", ServerConfig);
-						SendSystemChatMessage(string.Format("{0}: {1} Mod is out of date. Please resubscribe from Stats Tooltip UI <a href=\"{2}\">[Link]</a> in the workshop and restart your game to update.", MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerByClientId(clientId).Username.Value, "Stats", "https://steamcommunity.com/sharedfiles/filedetails/?id=3608968085"));
+						SendSystemChatMessage(string.Format("{0}: {1} Mod is out of date. Please resubscribe from Stats Tooltip UI <a href=\"{2}\">[Link]</a> in the workshop and restart your game to update.", PuckApi.Username(PuckApi.GetPlayerByClientId(clientId)), "Stats", "https://steamcommunity.com/sharedfiles/filedetails/?id=3608968085"));
 						_sentOutOfDateMessage[clientId] = utcNow;
 					}
 				}
@@ -1695,7 +1695,7 @@ public partial class Stats
 		if (_sog.TryGetValue(playerSteamId, out var _))
 		{
 			_sog[playerSteamId] = value;
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playerSteamId);
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(playerSteamId);
 			if (playerBySteamId != null && (bool)playerBySteamId && !PlayerFunc.IsGoalie(playerBySteamId) && _sogLabels.TryGetValue(playerSteamId, out var value2) && value2 != null)
 			{
 				value2.text = value.ToString();
@@ -1716,7 +1716,7 @@ public partial class Stats
 		if (_savePerc.TryGetValue(playerSteamId, out (int, int) _))
 		{
 			_savePerc[playerSteamId] = (num, num2);
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playerSteamId);
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(playerSteamId);
 			if ((bool)playerBySteamId && PlayerFunc.IsGoalie(playerBySteamId) && _sogLabels.TryGetValue(playerSteamId, out var value) && value != null)
 			{
 				value.text = GetGoalieSavePerc(num, num2);
@@ -2159,22 +2159,22 @@ public partial class Stats
 		{
 			int num = 0;
 			int num2 = 0;
-			if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null)
 			{
-				num = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore;
-				num2 = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore;
+				num = CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore;
+				num2 = CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore;
 			}
 			int num3 = 0;
 			int num4 = 0;
-			if (MonoBehaviourSingleton<PlayerManager>.Instance != null)
+			if (CurrentMonoBehaviourSingleton<PlayerManager>.Instance != null)
 			{
-				foreach (Player player in MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers())
+				foreach (Player player in PuckApi.GetPlayers())
 				{
 					if (player == null || !player)
 					{
 						continue;
 					}
-					string key = player.SteamId.Value.ToString();
+					string key = PuckApi.SteamId(player);
 					if (_savePerc.TryGetValue(key, out (int, int) value))
 					{
 						if (player.Team == PlayerTeam.Red)

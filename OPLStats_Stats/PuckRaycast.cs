@@ -77,7 +77,7 @@ internal class PuckRaycast : MonoBehaviour
 
 	private void CheckForColliders()
 	{
-		float maxDistance = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck()?.Speed * 3.3f ?? 26f;
+		float maxDistance = PuckApi.GetPuck()?.Speed * 3.3f ?? 26f;
 		_startingPosition.y = base.transform.position.y;
 		Vector3 direction = base.transform.position - _startingPosition;
 		if (direction.sqrMagnitude <= 1E-06f)

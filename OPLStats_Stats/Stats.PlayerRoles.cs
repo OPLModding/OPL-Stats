@@ -54,7 +54,7 @@ public partial class Stats
 		{
 			return;
 		}
-		ObservePlayerRole(player.SteamId.Value.ToString(), GetPlayerPosition(player));
+		ObservePlayerRole(PuckApi.SteamId(player), GetPlayerPosition(player));
 	}
 
 	private static void AddPlayerRoleTime(Player player, double elapsedSeconds, EventZone zone)
@@ -63,7 +63,7 @@ public partial class Stats
 		{
 			return;
 		}
-		string text = player.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(player);
 		string playerPosition = GetPlayerPosition(player);
 		PlayerRoleTrackingState playerRoleTrackingState = ObservePlayerRole(text, playerPosition);
 		if (playerRoleTrackingState == null)

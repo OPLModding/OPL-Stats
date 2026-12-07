@@ -23,7 +23,7 @@ public partial class Stats
 		{
 			return;
 		}
-		if (!force && (NetworkBehaviourSingleton<GameManager>.Instance == null || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play))
+		if (!force && (CurrentNetworkBehaviourSingleton<GameManager>.Instance == null || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play))
 		{
 			return;
 		}

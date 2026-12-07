@@ -21,31 +21,43 @@ namespace OPLStats_Stats;
 
 public partial class Stats : IPuckPlugin
 {
-	[HarmonyPatch(typeof(PuckManager), "Server_SpawnPuck")]
 	public class PuckManager_Server_SpawnPuck_Patch
 	{
+		internal static void AttachToSpawnedPuck(Puck puck, bool isReplay)
+		{
+			if (!(!ServerFunc.IsDedicatedServer() || isReplay) || puck == null || !puck)
+			{
+				return;
+			}
+			GameManager gameManager = CurrentNetworkBehaviourSingleton<GameManager>.Instance;
+			if (gameManager == null || (gameManager.Phase != GamePhase.Play && gameManager.Phase != GamePhase.FaceOff))
+			{
+				return;
+			}
+			ResetPostHitTrackingState();
+			if (puck.GetComponent<PuckRaycast>() == null)
+			{
+				puck.gameObject.AddComponent<PuckRaycast>();
+			}
+			_puckRaycast = puck.GetComponent<PuckRaycast>();
+			if (!isReplay && gameManager.Phase == GamePhase.FaceOff && !_faceoffRecordedForCurrentPeriod)
+			{
+				_pendingBlueFaceoffOutcome = null;
+				_pendingRedFaceoffOutcome = null;
+				RecordFaceoffEvent();
+				_faceoffRecordedForCurrentPeriod = true;
+				_trackingFaceoffOutcome = true;
+				_faceoffPossessionChainCount = 0;
+				_faceoffPossessionTeam = PlayerTeam.None;
+			}
+		}
+
 		[HarmonyPostfix]
 		public static void Postfix(ref Puck __result, Vector3 position, Quaternion rotation, bool isReplay)
 		{
 			try
 			{
-				if (!(!ServerFunc.IsDedicatedServer() || isReplay) && (NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Play || NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.FaceOff))
-				{
-					ResetPostHitTrackingState();
-					__result.gameObject.AddComponent<PuckRaycast>();
-					_puckRaycast = __result.gameObject.GetComponent<PuckRaycast>();
-					if (!isReplay && NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.FaceOff && !_faceoffRecordedForCurrentPeriod)
-					{
-						_pendingBlueFaceoffOutcome = null;
-						_pendingRedFaceoffOutcome = null;
-						RecordFaceoffEvent();
-						_faceoffRecordedForCurrentPeriod = true;
-						_trackingFaceoffOutcome = true;
-						_faceoffPossessionChainCount = 0;
-						_faceoffPossessionTeam = PlayerTeam.None;
-						_faceoffTotalIncremented = false;
-					}
-				}
+				AttachToSpawnedPuck(__result, isReplay);
 			}
 			catch (Exception arg)
 			{
@@ -54,7 +66,6 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(BaseGameMode<BaseGameModeConfig>), "ScoreGoal")]
 	public class BaseGameMode_ScoreGoal_Patch
 	{
 		[HarmonyPrefix]
@@ -69,14 +80,17 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(BaseGameMode<BaseGameModeConfig>), "OnGoalScored")]
 	public class BaseGameMode_OnGoalScored_Patch
 	{
-		[HarmonyPostfix]
-		public static void Postfix(PlayerTeam byTeam, Player goalPlayer, Player assistPlayer, Player secondAssistPlayer, Puck puck)
+		public static void Handle(object message)
 		{
 			try
 			{
+				PlayerTeam byTeam = PuckApi.EventProperty(message, "ByTeam", PlayerTeam.None);
+				Player goalPlayer = PuckApi.EventProperty<Player>(message, "GoalPlayer");
+				Player assistPlayer = PuckApi.EventProperty<Player>(message, "AssistPlayer");
+				Player secondAssistPlayer = PuckApi.EventProperty<Player>(message, "SecondAssistPlayer");
+				Puck puck = PuckApi.EventProperty<Puck>(message, "Puck");
 				if (!ServerFunc.IsDedicatedServer() || !_logic)
 				{
 					return;
@@ -103,33 +117,104 @@ public partial class Stats : IPuckPlugin
 			}
 			catch (Exception arg)
 			{
-				Logging.LogError($"Error in BaseGameMode_OnGoalScored_Patch Postfix().\n{arg}", ServerConfig);
+				Logging.LogError($"Error in official GoalScored handler.\n{arg}", ServerConfig);
 			}
+		}
+	}
+
+	private static void OnOfficialApprovedClientConnected(object message)
+	{
+		Event_OnClientConnected(new Dictionary<string, object>
+		{
+			["clientId"] = PuckApi.EventProperty(message, "ClientId", 0UL)
+		});
+	}
+
+	private static void OnOfficialApprovedClientDisconnected(object message)
+	{
+		Event_OnClientDisconnected(new Dictionary<string, object>
+		{
+			["clientId"] = PuckApi.EventProperty(message, "ClientId", 0UL)
+		});
+	}
+
+	private static void OnOfficialPlayerGameStateChanged(object message)
+	{
+		Event_OnPlayerGameStateChanged(new Dictionary<string, object>
+		{
+			["player"] = PuckApi.EventProperty<Player>(message, "Player"),
+			["oldGameState"] = PuckApi.EventProperty<PlayerGameState>(message, "OldGameState"),
+			["newGameState"] = PuckApi.EventProperty<PlayerGameState>(message, "NewGameState")
+		});
+	}
+
+	private static void OnOfficialChatCommandReceived(object message)
+	{
+		Event_OnServerChatCommand(new Dictionary<string, object>
+		{
+			["clientId"] = PuckApi.EventProperty(message, "ClientId", 0UL),
+			["command"] = PuckApi.EventProperty<string>(message, "Command"),
+			["args"] = PuckApi.EventProperty<string[]>(message, "Args")
+		});
+	}
+
+	private static void OnOfficialVoteEnded(object message)
+	{
+		Event_OnVoteSuccess(new Dictionary<string, object>
+		{
+			["vote"] = PuckApi.EventProperty<object>(message, "Vote")
+		});
+	}
+
+	private static void OnOfficialGoalScored(object message)
+	{
+		BaseGameMode_OnGoalScored_Patch.Handle(message);
+	}
+
+	private static void OnOfficialClientStopped(object message)
+	{
+		Event_OnClientStopped(new Dictionary<string, object>());
+	}
+
+	private static void OnOfficialPuckSpawned(object message)
+	{
+		try
+		{
+			Puck puck = PuckApi.EventProperty<Puck>(message, "Puck");
+			if (puck == null || !puck)
+			{
+				return;
+			}
+			PuckManager_Server_SpawnPuck_Patch.AttachToSpawnedPuck(puck, isReplay: false);
+		}
+		catch (Exception exception)
+		{
+			Logging.LogError($"Error in official PuckSpawned handler.\n{exception}", ServerConfig);
 		}
 	}
 
 	private static void AdjustGoalParticipantsFromLastTouch(PlayerTeam byTeam, ref Player goalPlayer, ref Player assistPlayer, ref Player secondAssistPlayer)
 	{
-		if (goalPlayer == null || MonoBehaviourSingleton<PlayerManager>.Instance == null)
+		if (goalPlayer == null || CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null)
 		{
 			return;
 		}
-		Player player = (from x in MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers()
-			where x.SteamId.Value.ToString() == _lastPlayerOnPuckTipIncludedSteamId[byTeam].SteamId
+		Player player = (from x in PuckApi.GetPlayers()
+			where PuckApi.SteamId(x) == _lastPlayerOnPuckTipIncludedSteamId[byTeam].SteamId
 			select x).FirstOrDefault();
-		if (player == null || player.SteamId.Value.ToString() == goalPlayer.SteamId.Value.ToString())
+		if (player == null || PuckApi.SteamId(player) == PuckApi.SteamId(goalPlayer))
 		{
 			return;
 		}
 		secondAssistPlayer = assistPlayer;
 		assistPlayer = goalPlayer;
 		goalPlayer = player;
-		while (assistPlayer != null && assistPlayer.SteamId.Value.ToString() == goalPlayer.SteamId.Value.ToString())
+		while (assistPlayer != null && PuckApi.SteamId(assistPlayer) == PuckApi.SteamId(goalPlayer))
 		{
 			assistPlayer = secondAssistPlayer;
 			secondAssistPlayer = null;
 		}
-		if (secondAssistPlayer != null && (secondAssistPlayer.SteamId.Value.ToString() == assistPlayer?.SteamId.Value.ToString() || secondAssistPlayer.SteamId.Value.ToString() == goalPlayer.SteamId.Value.ToString()))
+		if (secondAssistPlayer != null && (PuckApi.SteamId(secondAssistPlayer) == PuckApi.SteamId(assistPlayer) || PuckApi.SteamId(secondAssistPlayer) == PuckApi.SteamId(goalPlayer)))
 		{
 			secondAssistPlayer = null;
 		}
@@ -138,8 +223,8 @@ public partial class Stats : IPuckPlugin
 	private static Player ResolveOwnGoalPlayer(PlayerTeam byTeam)
 	{
 		PlayerTeam defendingTeam = TeamFunc.GetOtherTeam(byTeam);
-		return (from x in MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers()
-			where x.SteamId.Value.ToString() == _lastPlayerOnPuckTipIncludedSteamId[defendingTeam].SteamId
+		return (from x in PuckApi.GetPlayers()
+			where PuckApi.SteamId(x) == _lastPlayerOnPuckTipIncludedSteamId[defendingTeam].SteamId
 			select x).FirstOrDefault();
 	}
 
@@ -166,7 +251,7 @@ public partial class Stats : IPuckPlugin
 	private static void FinalizeGoalTracking(PlayerTeam byTeam, Player goalPlayer, Player assistPlayer, Player secondAssistPlayer, Puck puck)
 	{
 		bool isCurrentGoalOwnGoal = _isCurrentGoalOwnGoal;
-		string text = ((goalPlayer != null && (bool)goalPlayer) ? goalPlayer.SteamId.Value.ToString() : "");
+		string text = ((goalPlayer != null && (bool)goalPlayer) ? PuckApi.SteamId(goalPlayer) : "");
 		float currentGameTime = GetCurrentGameTime();
 		int currentPeriod = GetCurrentPeriod();
 		bool flag = !isCurrentGoalOwnGoal && !string.IsNullOrWhiteSpace(text) && IsDuplicateTrackedGoal(byTeam, text, currentPeriod, currentGameTime);
@@ -176,7 +261,7 @@ public partial class Stats : IPuckPlugin
 			Vector3 position = puck.transform.position;
 			if (isCurrentGoalOwnGoal)
 			{
-				Player player = ((!string.IsNullOrEmpty(_currentOwnGoalPlayerSteamId)) ? MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(_currentOwnGoalPlayerSteamId) : null);
+				Player player = ((!string.IsNullOrEmpty(_currentOwnGoalPlayerSteamId)) ? PuckApi.GetPlayerBySteamId(_currentOwnGoalPlayerSteamId) : null);
 				if (player != null && (bool)player)
 				{
 					RecordPlayByPlayEventInternal(PlayByPlayEventType.OwnGoal, player, position, Vector3.zero);
@@ -199,7 +284,7 @@ public partial class Stats : IPuckPlugin
 					if (playByPlayEvent.EventType != PlayByPlayEventType.Goal)
 					{
 						playByPlayEvent = (from e in _playByPlayEvents
-							where e.EventType == PlayByPlayEventType.Goal && e.PlayerSteamId == goalPlayer.SteamId.Value.ToString() && e.GameTime > 0f
+							where e.EventType == PlayByPlayEventType.Goal && e.PlayerSteamId == PuckApi.SteamId(goalPlayer) && e.GameTime > 0f
 							orderby e.GameTime descending
 							select e).FirstOrDefault();
 					}
@@ -215,11 +300,11 @@ public partial class Stats : IPuckPlugin
 				GameTime = gameTime,
 				Period = period,
 				Team = ((byTeam == PlayerTeam.Blue) ? "Blue" : "Red"),
-				Scorer = goalPlayer.SteamId.Value.ToString(),
+				Scorer = PuckApi.SteamId(goalPlayer),
 				ScorerPosition = GetPlayerPosition(goalPlayer),
-				PrimaryAssist = ((assistPlayer != null) ? assistPlayer.SteamId.Value.ToString() : null),
+				PrimaryAssist = ((assistPlayer != null) ? PuckApi.SteamId(assistPlayer) : null),
 				PrimaryAssistPosition = ((assistPlayer != null) ? GetPlayerPosition(assistPlayer) : ""),
-				SecondaryAssist = ((secondAssistPlayer != null) ? secondAssistPlayer.SteamId.Value.ToString() : null),
+				SecondaryAssist = ((secondAssistPlayer != null) ? PuckApi.SteamId(secondAssistPlayer) : null),
 				SecondaryAssistPosition = ((secondAssistPlayer != null) ? GetPlayerPosition(secondAssistPlayer) : ""),
 				GWG = false
 			};
@@ -237,7 +322,6 @@ public partial class Stats : IPuckPlugin
 		_lastEvent = null;
 	}
 
-	[HarmonyPatch(typeof(UIScoreboard), "RemovePlayer")]
 	public class UIScoreboard_RemovePlayer_Patch
 	{
 		[HarmonyPostfix]
@@ -247,7 +331,7 @@ public partial class Stats : IPuckPlugin
 			{
 				if (!ServerFunc.IsDedicatedServer())
 				{
-					string key = player.SteamId.Value.ToString();
+					string key = PuckApi.SteamId(player);
 					_sogLabels.Remove(key);
 					_scoreboardSogFollowUpScheduledAt.Remove(key);
 					if (_playerTooltips.TryGetValue(key, out var value))
@@ -259,7 +343,7 @@ public partial class Stats : IPuckPlugin
 					_playerTooltipContainers.Remove(key);
 					_playerTooltipIsGoalie.Remove(key);
 					_playerTooltipLabels.Remove(key);
-					_hasUpdatedUIScoreboard.Remove(player.SteamId.Value.ToString());
+					_hasUpdatedUIScoreboard.Remove(PuckApi.SteamId(player));
 				}
 			}
 			catch (Exception arg)
@@ -310,7 +394,6 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIManager), "OnPauseActionPerformed")]
 	public class UIManager_OnPauseActionPerformed_BoxscorePatch
 	{
 		[HarmonyPrefix]
@@ -378,7 +461,7 @@ public partial class Stats : IPuckPlugin
 					}
 					_sendSavePercDuringGoalNextFrame_Player = null;
 				}
-				if (MonoBehaviourSingleton<PlayerManager>.Instance == null || MonoBehaviourSingleton<PuckManager>.Instance == null || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || _paused)
+				if (CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null || CurrentMonoBehaviourSingleton<PuckManager>.Instance == null || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || _paused)
 				{
 					return;
 				}
@@ -469,7 +552,7 @@ public partial class Stats : IPuckPlugin
 							Player otherTeamGoalie = PlayerFunc.GetOtherTeamGoalie(saveCheck.ShooterTeam);
 							if (otherTeamGoalie != null)
 							{
-								string text = otherTeamGoalie.SteamId.Value.ToString();
+								string text = PuckApi.SteamId(otherTeamGoalie);
 								if (!_savePerc.TryGetValue(text, out (int, int) value4))
 								{
 									_savePerc.Add(text, (0, 0));
@@ -485,7 +568,7 @@ public partial class Stats : IPuckPlugin
 								{
 									_lastShotAttemptGameTime[saveCheck.ShooterSteamId] = -1f;
 								}
-								Puck puck = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck();
+								Puck puck = PuckApi.GetPuck();
 								bool flag3 = false;
 								if (otherTeamGoalie != null && (bool)otherTeamGoalie && puck != null)
 								{
@@ -539,7 +622,7 @@ public partial class Stats : IPuckPlugin
 											BlockCheck blockCheck = (_checkIfPuckWasBlocked.TryGetValue(saveCheck.ShooterTeam, out value6) ? value6 : null);
 											if (blockCheck != null && !string.IsNullOrEmpty(blockCheck.BlockerSteamId))
 											{
-												Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(blockCheck.BlockerSteamId);
+												Player playerBySteamId = PuckApi.GetPlayerBySteamId(blockCheck.BlockerSteamId);
 												if (playerBySteamId != null && (bool)playerBySteamId && puck != null)
 												{
 													RecordPlayByPlayEventInternal(PlayByPlayEventType.Block, playerBySteamId, position, velocity, "failed");
@@ -603,7 +686,7 @@ public partial class Stats : IPuckPlugin
 								bool flag4 = false;
 								if (_pendingShotReleases.TryGetValue(saveCheck.ShooterTeam, out (string, Vector3, Vector3, Vector3, DateTime) value9) && !string.IsNullOrEmpty(value9.Item1) && value9.Item1 == saveCheck.ShooterSteamId && (float)(DateTime.UtcNow - value9.Item5).TotalSeconds <= 5f)
 								{
-									Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(value9.Item1);
+									Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(value9.Item1);
 									if (playerBySteamId2 != null && (bool)playerBySteamId2 && _playByPlayEvents.LastOrDefault((PlayByPlayEvent e) => e.PlayerSteamId == saveCheck.ShooterSteamId && e.EventType == PlayByPlayEventType.Shot && e.GameTime >= currentGameTime2 - 5f) == null)
 									{
 										string text5 = DetermineShotFlag(value9.Item3, playerBySteamId2.Team);
@@ -633,7 +716,7 @@ public partial class Stats : IPuckPlugin
 								}
 								if (!flag4)
 								{
-									Player playerBySteamId3 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(saveCheck.ShooterSteamId);
+									Player playerBySteamId3 = PuckApi.GetPlayerBySteamId(saveCheck.ShooterSteamId);
 									if (playerBySteamId3 != null && (bool)playerBySteamId3)
 									{
 										PlayByPlayEvent playByPlayEvent3 = _playByPlayEvents.LastOrDefault((PlayByPlayEvent e) => e.PlayerSteamId == saveCheck.ShooterSteamId && e.EventType == PlayByPlayEventType.Touch && e.GameTime >= currentGameTime2 - 3f);
@@ -683,7 +766,7 @@ public partial class Stats : IPuckPlugin
 											QueueStatUpdate(dataName12, value3.ToString());
 											if (otherTeamGoalie != null && (bool)otherTeamGoalie)
 											{
-												string text7 = otherTeamGoalie.SteamId.Value.ToString();
+												string text7 = PuckApi.SteamId(otherTeamGoalie);
 												if (!_homePlateSaves.TryGetValue(text7, out var value10))
 												{
 													_homePlateSaves.Add(text7, 0);
@@ -712,7 +795,7 @@ public partial class Stats : IPuckPlugin
 						else
 						{
 							value3 = ++saveCheck.FramesChecked;
-							if (value3 > NetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.tickRate)
+							if (value3 > CurrentNetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.tickRate)
 							{
 								_checkIfPuckWasSaved[item3] = new SaveCheck();
 							}
@@ -739,8 +822,8 @@ public partial class Stats : IPuckPlugin
 							}
 							else if ((flag5 || flag6) && flag7)
 							{
-								Player playerBySteamId4 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(blockCheck2.BlockerSteamId);
-								Puck puck2 = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck();
+								Player playerBySteamId4 = PuckApi.GetPlayerBySteamId(blockCheck2.BlockerSteamId);
+								Puck puck2 = PuckApi.GetPuck();
 								if (playerBySteamId4 != null && (bool)playerBySteamId4 && puck2 != null)
 								{
 									Vector3 position2 = puck2.transform.position;
@@ -753,16 +836,16 @@ public partial class Stats : IPuckPlugin
 							_checkIfPuckWasSaved[item4] = new SaveCheck();
 							_checkIfPuckWasBlocked[item4] = new BlockCheck();
 						}
-						else if (++blockCheck2.FramesChecked > NetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.tickRate)
+						else if (++blockCheck2.FramesChecked > CurrentNetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.tickRate)
 						{
 							_checkIfPuckWasBlocked[item4] = new BlockCheck();
 						}
 					}
 				}
-				Puck puck3 = MonoBehaviourSingleton<PuckManager>.Instance.GetPuck();
+				Puck puck3 = PuckApi.GetPuck();
 				if ((bool)puck3)
 				{
-					_puckZCoordinateDifference = (puck3.Rigidbody.transform.position.z - _puckLastCoordinate.z) / 240f * (float)NetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.tickRate;
+					_puckZCoordinateDifference = (puck3.Rigidbody.transform.position.z - _puckLastCoordinate.z) / 240f * (float)CurrentNetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.tickRate;
 					_puckLastCoordinate = new Vector3(puck3.Rigidbody.transform.position.x, puck3.Rigidbody.transform.position.y, puck3.Rigidbody.transform.position.z);
 				}
 			}
@@ -773,11 +856,10 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIScoreboard), "AddPlayer")]
 	public class UIScoreboard_AddPlayer_Patch
 	{
 		[HarmonyPostfix]
-		public static void Postfix(UIScoreboard __instance, Player player)
+		public static void Postfix(CurrentUIScoreboard __instance, Player player)
 		{
 			try
 			{
@@ -800,11 +882,10 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIScoreboard), "StylePlayer")]
 	public class UIScoreboard_StylePlayer_Patch
 	{
 		[HarmonyPostfix]
-		public static void Postfix(UIScoreboard __instance, Player player)
+		public static void Postfix(CurrentUIScoreboard __instance, Player player)
 		{
 			try
 			{
@@ -826,11 +907,10 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIScoreboard), "SortPlayers")]
 	public class UIScoreboard_SortPlayers_Patch
 	{
 		[HarmonyPostfix]
-		public static void Postfix(UIScoreboard __instance)
+		public static void Postfix(CurrentUIScoreboard __instance)
 		{
 			try
 			{
@@ -859,15 +939,14 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIView), "Show")]
 	public class UIView_Show_Patch
 	{
 		[HarmonyPostfix]
-		public static void Postfix(UIView __instance, bool __result)
+		public static void Postfix(CurrentUIView __instance, bool __result)
 		{
 			try
 			{
-				if (!__result || ServerFunc.IsDedicatedServer() || !(__instance is UIScoreboard))
+				if (!__result || ServerFunc.IsDedicatedServer() || !(__instance is CurrentUIScoreboard))
 				{
 					return;
 				}
@@ -881,15 +960,14 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIView), "Hide")]
 	public class UIView_Hide_Patch
 	{
 		[HarmonyPostfix]
-		public static void Postfix(UIView __instance)
+		public static void Postfix(CurrentUIView __instance)
 		{
 			try
 			{
-				if (ServerFunc.IsDedicatedServer() || !(__instance is UIScoreboard))
+				if (ServerFunc.IsDedicatedServer() || !(__instance is CurrentUIScoreboard))
 				{
 					return;
 				}
@@ -909,7 +987,7 @@ public partial class Stats : IPuckPlugin
 		public static void Postfix(Puck __instance, Collision collision)
 		{
 			TraceCollisionHookEntry("Enter", __instance, collision);
-			if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
+			if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
 			{
 				return;
 			}
@@ -924,7 +1002,7 @@ public partial class Stats : IPuckPlugin
 					}
 					if (IsGoalPostName(collisionObjectName) && !string.IsNullOrEmpty(_lastPostHitShooterSteamId))
 					{
-						Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(_lastPostHitShooterSteamId);
+						Player playerBySteamId = PuckApi.GetPlayerBySteamId(_lastPostHitShooterSteamId);
 						bool flag = (DateTime.UtcNow - _lastPostHitTime).TotalSeconds >= ServerConfig.PostHitCooldownSeconds;
 						bool flag2 = (DateTime.UtcNow - _lastPostHitStickContactTime).TotalSeconds <= ServerConfig.PostShotFreshnessSeconds;
 						bool flag3 = Mathf.Abs(_lastPostHitShotOrigin.z) <= ServerConfig.PostOriginZFilter;
@@ -932,7 +1010,7 @@ public partial class Stats : IPuckPlugin
 						if (flag && flag2 && flag3 && flag4)
 						{
 							_lastPostHitTime = DateTime.UtcNow;
-							RecordPostHit(_lastPostHitShooterSteamId, __instance.transform.position, __instance.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero, collisionObjectName, GetCurrentGameTime());
+							RecordPostHit(_lastPostHitShooterSteamId, __instance.transform.position, __instance.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero, collisionObjectName, GetCurrentGameTime());
 						}
 					}
 				}
@@ -968,9 +1046,9 @@ public partial class Stats : IPuckPlugin
 				}
 				if (stick)
 				{
-					UpdatePostHitShooterFromStick(stick, MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck()?.transform.position ?? Vector3.zero);
+					UpdatePostHitShooterFromStick(stick, PuckApi.GetPuck()?.transform.position ?? Vector3.zero);
 				}
-				string text = player.SteamId.Value.ToString();
+				string text = PuckApi.SteamId(player);
 				if (stick != null || playerBodyV != null)
 				{
 					if (stick != null)
@@ -1039,7 +1117,7 @@ public partial class Stats : IPuckPlugin
 							_checkIfPuckWasBlocked[player.Team] = new BlockCheck
 							{
 								HasToCheck = true,
-								BlockerSteamId = player.SteamId.Value.ToString(),
+								BlockerSteamId = PuckApi.SteamId(player),
 								ShooterTeam = playerTeam2,
 								BlockGameTime = GetCurrentGameTime()
 							};
@@ -1113,7 +1191,7 @@ public partial class Stats : IPuckPlugin
 			TraceCollisionHookEntry("Stay", __instance, collision);
 			try
 			{
-				if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
+				if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
 				{
 					return;
 				}
@@ -1146,7 +1224,7 @@ public partial class Stats : IPuckPlugin
 					}
 					player = player3;
 				}
-				string text = player.SteamId.Value.ToString();
+				string text = PuckApi.SteamId(player);
 				if (!_lastTimeOnCollisionStayOrExitWasCalled.TryGetValue(text, out var value))
 				{
 					value = new Stopwatch();
@@ -1169,7 +1247,7 @@ public partial class Stats : IPuckPlugin
 					foreach (KeyValuePair<string, Stopwatch> item2 in _playersCurrentPuckTouch)
 					{
 						string key = item2.Key;
-						Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(key);
+						Player playerBySteamId = PuckApi.GetPlayerBySteamId(key);
 						if (!(playerBySteamId != null) || !playerBySteamId || PlayerFunc.IsGoalie(playerBySteamId) || !item2.Value.IsRunning || item2.Value.ElapsedMilliseconds >= ServerConfig.MaxTippedMilliseconds * 2)
 						{
 							continue;
@@ -1210,11 +1288,11 @@ public partial class Stats : IPuckPlugin
 							playerTeam = _lastTeamOnPuck;
 							_ = 2;
 						}
-						Puck puck = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck();
+						Puck puck = PuckApi.GetPuck();
 						if (puck != null)
 						{
 							Vector3 position = puck.transform.position;
-							Vector3 velocity = puck.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero;
+							Vector3 velocity = puck.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero;
 							string text2 = playerTeam switch
 							{
 								PlayerTeam.None => null,
@@ -1223,7 +1301,7 @@ public partial class Stats : IPuckPlugin
 							};
 							foreach (string item3 in list)
 							{
-								Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(item3);
+								Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(item3);
 								if (playerBySteamId2 != null && (bool)playerBySteamId2)
 								{
 									string flags = ((playerBySteamId2.Team == playerTeam) ? "defending" : "contesting");
@@ -1258,7 +1336,7 @@ public partial class Stats : IPuckPlugin
 			TraceCollisionHookEntry("Exit", __instance, collision);
 			try
 			{
-				if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
+				if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
 				{
 					return;
 				}
@@ -1294,12 +1372,12 @@ public partial class Stats : IPuckPlugin
 					}
 					return;
 				}
-				string text = player.SteamId.Value.ToString();
+				string text = PuckApi.SteamId(player);
 				if (!__instance.IsTouchingStick && !PlayerFunc.IsGoalie(player))
 				{
 					_lastShotWasCounted[player.Team] = false;
 					_lastBlockWasCounted[player.Team] = false;
-					Puck puck = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck();
+					Puck puck = PuckApi.GetPuck();
 					if (player != null && (bool)player && puck != null)
 					{
 						Vector3 position = puck.transform.position;
@@ -1385,7 +1463,7 @@ public partial class Stats : IPuckPlugin
 		[HarmonyPostfix]
 		public static void Postfix(PlayerBody __instance, Collision collision)
 		{
-			if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
+			if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
 			{
 				return;
 			}
@@ -1398,12 +1476,12 @@ public partial class Stats : IPuckPlugin
 				{
 					return;
 				}
-				string text = player.SteamId.Value.ToString();
+				string text = PuckApi.SteamId(player);
 				if (!_playerIsDown.TryGetValue(text, out var value))
 				{
 					value = false;
 				}
-				string text2 = player2.SteamId.Value.ToString();
+				string text2 = PuckApi.SteamId(player2);
 				bool value2;
 				if (!value && (SystemFunc.GetHasFallen(playerBodyV) || SystemFunc.GetHasSlipped(playerBodyV)))
 				{
@@ -1427,7 +1505,7 @@ public partial class Stats : IPuckPlugin
 						}
 						return;
 					}
-					ProcessHit(player2.SteamId.Value.ToString(), player.SteamId.Value.ToString());
+					ProcessHit(PuckApi.SteamId(player2), PuckApi.SteamId(player));
 				}
 				if (SystemFunc.GetHasFallen(player2.PlayerBody) || SystemFunc.GetHasSlipped(player2.PlayerBody))
 				{
@@ -1448,13 +1526,13 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(PlayerBody), "OnStandUp")]
+	[HarmonyPatch(typeof(PlayerBody), "Update")]
 	public class PlayerBodyV2_OnStandUp_Patch
 	{
 		[HarmonyPostfix]
 		public static void Postfix(PlayerBody __instance)
 		{
-			if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
+			if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic)
 			{
 				return;
 			}
@@ -1465,19 +1543,39 @@ public partial class Stats : IPuckPlugin
 				{
 					return;
 				}
-				string text = player.SteamId.Value.ToString();
+				if (SystemFunc.GetHasFallen(__instance) || SystemFunc.GetHasSlipped(__instance))
+				{
+					return;
+				}
+				string text = PuckApi.SteamId(player);
 				if (_playerIsDown.TryGetValue(text, out var _))
 				{
 					_playerIsDown[text] = false;
-				}
-				else
-				{
-					_playerIsDown.Add(text, value: false);
 				}
 			}
 			catch (Exception arg)
 			{
 				Logging.LogError(string.Format("Error in {0} Postfix().\n{1}", "PlayerBodyV2_OnStandUp_Patch", arg), ServerConfig);
+			}
+		}
+	}
+
+	[HarmonyPatch(typeof(CurrentUIScoreboard), "Render")]
+	public class CurrentUIScoreboard_Render_Tooltip_Patch
+	{
+		[HarmonyPostfix]
+		public static void Postfix()
+		{
+			try
+			{
+				if (!ServerFunc.IsDedicatedServer() && IsClientStatsUiAuthorized())
+				{
+					ScoreboardModifications(enable: true);
+				}
+			}
+			catch (Exception exception)
+			{
+				Logging.LogError($"Error in CurrentUIScoreboard.Render tooltip hook.\n{exception}", _clientConfig);
 			}
 		}
 	}
@@ -1498,7 +1596,7 @@ public partial class Stats : IPuckPlugin
 				{
 					return true;
 				}
-				GamePhase previousPhase = __instance.GameState.Value.Phase;
+				GamePhase previousPhase = __instance.Phase;
 				if (previousPhase == GamePhase.Play && phase.Value != GamePhase.Play)
 				{
 					SampleLiveTimeOnIceFromGameClock();
@@ -1586,12 +1684,12 @@ public partial class Stats : IPuckPlugin
 									}
 									ExportGameStats();
 									_exportedAtResetGameState = true;
-									if (NetworkBehaviourSingleton<GameManager>.Instance != null && CanSendSystemChatMessage())
+									if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CanSendSystemChatMessage())
 									{
 										string text2 = GetCurrentGameReferenceIdOrCreate();
 										string arg3 = GetSanitizedExportFileHeaderName() + "_" + text2 + "_stats";
-										int num11 = ((NetworkBehaviourSingleton<GameManager>.Instance.GameState != null) ? NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore : 0);
-										int num12 = ((NetworkBehaviourSingleton<GameManager>.Instance.GameState != null) ? NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore : 0);
+										int num11 = ((CurrentNetworkBehaviourSingleton<GameManager>.Instance != null) ? CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore : 0);
+										int num12 = ((CurrentNetworkBehaviourSingleton<GameManager>.Instance != null) ? CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore : 0);
 										SendSystemChatMessage($"Game ended early. Stats exported - Final Score: Red {num11} - Blue {num12} | File: {arg3}");
 									}
 								}
@@ -1670,12 +1768,12 @@ public partial class Stats : IPuckPlugin
 									_playByPlayEvents.Insert(index, playByPlayEvent);
 								}
 								ExportGameStats();
-								if (NetworkBehaviourSingleton<GameManager>.Instance != null && CanSendSystemChatMessage())
+								if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CanSendSystemChatMessage())
 								{
 									string text = GetCurrentGameReferenceIdOrCreate();
 									string arg2 = GetSanitizedExportFileHeaderName() + "_" + text + "_stats";
-									int num5 = ((NetworkBehaviourSingleton<GameManager>.Instance.GameState != null) ? NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore : 0);
-									int num6 = ((NetworkBehaviourSingleton<GameManager>.Instance.GameState != null) ? NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore : 0);
+									int num5 = ((CurrentNetworkBehaviourSingleton<GameManager>.Instance != null) ? CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore : 0);
+									int num6 = ((CurrentNetworkBehaviourSingleton<GameManager>.Instance != null) ? CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore : 0);
 									SendSystemChatMessage($"Game ended early. Stats exported - Final Score: Red {num5} - Blue {num6} | File: {arg2}");
 								}
 							}
@@ -1724,7 +1822,6 @@ public partial class Stats : IPuckPlugin
 							_trackingFaceoffOutcome = true;
 							_faceoffPossessionChainCount = 0;
 							_faceoffPossessionTeam = PlayerTeam.None;
-							_faceoffTotalIncremented = false;
 						}
 						_lastRecordedPhase = newPhase;
 						break;
@@ -1819,8 +1916,8 @@ public partial class Stats : IPuckPlugin
 						PlayerTeam playerTeam = PlayerTeam.None;
 						try
 						{
-							int currentBlueScore = __instance.GameState.Value.BlueScore;
-							int currentRedScore = __instance.GameState.Value.RedScore;
+							int currentBlueScore = __instance.BlueScore;
+							int currentRedScore = __instance.RedScore;
 							if (currentBlueScore > currentRedScore)
 							{
 								playerTeam = PlayerTeam.Blue;
@@ -1871,15 +1968,15 @@ public partial class Stats : IPuckPlugin
 						{
 						}
 						Dictionary<string, double> dictionary = new Dictionary<string, double>();
-						foreach (Player player in MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers())
+						foreach (Player player in PuckApi.GetPlayers())
 						{
 							if (player == null || !player)
 							{
 								continue;
 							}
-							string key = player.SteamId.Value.ToString();
+							string key = PuckApi.SteamId(player);
 							dictionary.Add(key, 0.0);
-							double num20 = ((text3 == player.SteamId.Value.ToString()) ? 0.5 : 0.0);
+							double num20 = ((text3 == PuckApi.SteamId(player)) ? 0.5 : 0.0);
 							double num21 = ((playerTeam == player.Team) ? 1.1 : 1.0);
 							if (PlayerFunc.IsGoalie(player))
 							{
@@ -1898,8 +1995,8 @@ public partial class Stats : IPuckPlugin
 									dictionary[key] += (double)value2 * 2.5;
 								}
 								dictionary[key] += 175.0 * num20;
-								dictionary[key] += (double)player.Goals.Value * 175.0;
-								dictionary[key] += (double)player.Assists.Value * 30.0;
+								dictionary[key] += (double)PuckApi.Goals(player) * 175.0;
+								dictionary[key] += (double)PuckApi.Assists(player) * 30.0;
 							}
 							else
 							{
@@ -1916,8 +2013,8 @@ public partial class Stats : IPuckPlugin
 									dictionary[key] += (double)value5 * 5.0;
 								}
 								dictionary[key] += 70.0 * num20;
-								dictionary[key] += (double)player.Goals.Value * 70.0;
-								dictionary[key] += (double)player.Assists.Value * 30.0;
+								dictionary[key] += (double)PuckApi.Goals(player) * 70.0;
+								dictionary[key] += (double)PuckApi.Assists(player) * 30.0;
 							}
 							if (_hits.TryGetValue(key, out var value6))
 							{
@@ -1971,10 +2068,10 @@ public partial class Stats : IPuckPlugin
 						{
 							if (!string.IsNullOrEmpty(item11.Value))
 							{
-								Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(item11.Value);
+								Player playerBySteamId = PuckApi.GetPlayerBySteamId(item11.Value);
 								if (playerBySteamId != null && (bool)playerBySteamId)
 								{
-									SendSystemChatMessage(string.Format("The {0} star is... #{1} {2} !", (item11.Key == 1) ? "first" : ((item11.Key == 2) ? "second" : "third"), playerBySteamId.Number.Value, playerBySteamId.Username.Value));
+									SendSystemChatMessage(string.Format("The {0} star is... #{1} {2} !", (item11.Key == 1) ? "first" : ((item11.Key == 2) ? "second" : "third"), PuckApi.Number(playerBySteamId), PuckApi.Username(playerBySteamId)));
 								}
 								SafeSendDataToAll("oomtm450_statsSTAR", $"{item11.Value};{item11.Key}");
 								LogStar(item11.Value, item11.Key);
@@ -1998,8 +2095,8 @@ public partial class Stats : IPuckPlugin
 							_exportedAtGameOver = true;
 							string text4 = GetCurrentGameReferenceIdOrCreate();
 							string arg5 = GetSanitizedExportFileHeaderName() + "_" + text4 + "_stats";
-							int redScore2 = __instance.GameState.Value.RedScore;
-							int blueScore2 = __instance.GameState.Value.BlueScore;
+							int redScore2 = __instance.RedScore;
+							int blueScore2 = __instance.BlueScore;
 							if (CanSendSystemChatMessage())
 							{
 								SendSystemChatMessage($"Game ended. Stats exported - Final Score: Red {redScore2} - Blue {blueScore2} | File: {arg5}");
@@ -2038,7 +2135,7 @@ public partial class Stats : IPuckPlugin
 		}
 	}
 
-	[HarmonyPatch(typeof(UIChat), "GetChatMessagePrefix")]
+	[HarmonyPatch(typeof(CurrentUIChat), "GetChatMessagePrefix")]
 	public static class UIChat_GetChatMessagePrefix_Patch
 	{
 		public static void Postfix(ChatMessage chatMessage, ref string __result)
@@ -2112,7 +2209,7 @@ public partial class Stats : IPuckPlugin
 				{
 					return;
 				}
-				if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Warmup)
+				if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Warmup)
 				{
 					Logging.Log("Early game end export command received during warmup - no game to export", ServerConfig);
 					if (CanSendSystemChatMessage())
@@ -2145,8 +2242,8 @@ public partial class Stats : IPuckPlugin
 					{
 						string text4 = GetCurrentGameReferenceIdOrCreate();
 						string arg2 = GetSanitizedExportFileHeaderName() + "_" + text4 + "_stats";
-						int num2 = ((NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null) ? NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore : 0);
-						int num3 = ((NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null) ? NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore : 0);
+						int num2 = ((CurrentNetworkBehaviourSingleton<GameManager>.Instance != null) ? CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore : 0);
+						int num3 = ((CurrentNetworkBehaviourSingleton<GameManager>.Instance != null) ? CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore : 0);
 						SendSystemChatMessage($"Game stats exported early - Final Score: Red {num2} - Blue {num3} | File: {arg2}");
 					}
 				}
@@ -2582,8 +2679,6 @@ private static readonly ReadOnlyCollection<string> DATA_NAMES_TO_IGNORE = new Re
 
 	private static int _nextPlayByPlayEventId = 0;
 
-	private static int _currentPeriod = 1;
-
 	private static float _gameStartTime = 0f;
 
 	private static float _lastWholeSecondGameTime = 0f;
@@ -2666,8 +2761,6 @@ private static readonly ReadOnlyCollection<string> DATA_NAMES_TO_IGNORE = new Re
 
 	private static bool _faceoffRecordedForCurrentPeriod = false;
 
-	private static bool _faceoffTotalIncremented = false;
-
 	private static int _lastTrackedPeriod = 0;
 
 	private static PlayByPlayEvent _pendingBlueFaceoffOutcome = null;
@@ -2739,14 +2832,6 @@ private static bool _askForKick = false;
 	private static readonly LockDictionary<string, bool> _scoreboardRowHovered = new LockDictionary<string, bool>();
 
 	private static Dictionary<VisualElement, float> _tooltipMoveTimes = new Dictionary<VisualElement, float>();
-
-	private static BoxscoreOverlayView _boxscoreOverlayView = null;
-
-	private static UIManager _boxscoreRegisteredUiManager = null;
-
-	private static Action<UIView> _boxscoreOverlayVisibilityHandler = null;
-
-	private static Action<UIView> _boxscoreOverlayFocusHandler = null;
 
 	private static VisualElement _boxscoreOverlay = null;
 
@@ -2864,7 +2949,7 @@ private static bool _askForKick = false;
 
 	private static void ResetSupplementalServerState(List<Player> players = null)
 	{
-		HashSet<string> hashSet = new HashSet<string>((players ?? MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>()).Where((Player x) => x != null && (bool)x).Select((Player x) => x.SteamId.Value.ToString()));
+		HashSet<string> hashSet = new HashSet<string>((players ?? PuckApi.GetPlayers()).Where((Player x) => x != null && (bool)x).Select((Player x) => PuckApi.SteamId(x)));
 		ResetPlayerDoubleArrayDictionary(_possessionTimeByZone, hashSet);
 		ResetPlayerDoubleArrayDictionary(_timeOnIceByZone, hashSet);
 		_playerHeatGrids.Clear();
@@ -2925,11 +3010,11 @@ private static bool _askForKick = false;
 	private static void ResetAllServerStatsAndPlayByPlay()
 	{
 		ResetServerNetworkPerformanceTracking();
-		List<Player> list = ((MonoBehaviourSingleton<PlayerManager>.Instance != null) ? MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers() : new List<Player>());
+		List<Player> list = PuckApi.GetPlayers();
 		ResetSupplementalServerState(list);
 		foreach (string key in new List<string>(_savePerc.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key) != null)
 			{
 				_savePerc[key] = (0, 0);
 			}
@@ -2940,7 +3025,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key2 in new List<string>(_stickSaves.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key2) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key2) != null)
 			{
 				_stickSaves[key2] = 0;
 			}
@@ -2951,7 +3036,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key3 in new List<string>(_bodySaves.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key3) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key3) != null)
 			{
 				_bodySaves[key3] = 0;
 			}
@@ -2962,7 +3047,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key3b in new List<string>(_padSaves.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key3b) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key3b) != null)
 			{
 				_padSaves[key3b] = 0;
 			}
@@ -2973,7 +3058,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key4 in new List<string>(_blocks.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key4) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key4) != null)
 			{
 				_blocks[key4] = 0;
 			}
@@ -2984,7 +3069,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key5 in new List<string>(_hits.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key5) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key5) != null)
 			{
 				_hits[key5] = 0;
 			}
@@ -2995,7 +3080,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key6 in new List<string>(_takeaways.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key6) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key6) != null)
 			{
 				_takeaways[key6] = 0;
 			}
@@ -3006,7 +3091,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key7 in new List<string>(_turnovers.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key7) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key7) != null)
 			{
 				_turnovers[key7] = 0;
 			}
@@ -3017,7 +3102,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key8 in new List<string>(_puckTouches.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key8) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key8) != null)
 			{
 				_puckTouches[key8] = 0;
 			}
@@ -3028,7 +3113,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key9 in new List<string>(_shotAttempts.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key9) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key9) != null)
 			{
 				_shotAttempts[key9] = 0;
 			}
@@ -3039,7 +3124,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key9b in new List<string>(_onIceTeamShotAttempts.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key9b) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key9b) != null)
 			{
 				_onIceTeamShotAttempts[key9b] = 0;
 			}
@@ -3050,7 +3135,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key10 in new List<string>(_exits.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key10) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key10) != null)
 			{
 				_exits[key10] = 0;
 			}
@@ -3061,7 +3146,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key11 in new List<string>(_entries.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key11) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key11) != null)
 			{
 				_entries[key11] = 0;
 			}
@@ -3072,7 +3157,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key12 in new List<string>(_passes.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key12) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key12) != null)
 			{
 				_passes[key12] = 0;
 			}
@@ -3083,7 +3168,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key13 in new List<string>(_sog.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key13) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key13) != null)
 			{
 				_sog[key13] = 0;
 			}
@@ -3094,7 +3179,7 @@ private static bool _askForKick = false;
 		}
 		foreach (string key14 in new List<string>(_possessionTimeSeconds.Keys))
 		{
-			if (list.Count > 0 && list.FirstOrDefault((Player x) => x.SteamId.Value.ToString() == key14) != null)
+			if (list.Count > 0 && list.FirstOrDefault((Player x) => PuckApi.SteamId(x) == key14) != null)
 			{
 				_possessionTimeSeconds[key14] = 0.0;
 			}
@@ -3167,7 +3252,6 @@ private static bool _askForKick = false;
 		_currentTeamInPossession = PlayerTeam.None;
 		_currentPlayInPossession = 0;
 		_gameStartTime = Time.time;
-		_currentPeriod = 1;
 		_lastTrackedPeriod = 0;
 		_faceoffRecordedForCurrentPeriod = false;
 		_lastEvent = null;
@@ -3269,9 +3353,14 @@ private static bool _askForKick = false;
 				Logging.Log($"Expected goals model {( _expectedGoalsModel.Enabled ? "enabled" : "disabled" )}: {_expectedGoalsModel.ModelVersion}", ServerConfig, bypassConfig: true);
 				try
 				{
-					if (NetworkBehaviourSingleton<ServerManager>.Instance?.ServerConfig != null)
+					ServerManager serverManager = CurrentNetworkBehaviourSingleton<ServerManager>.Instance;
+					if (serverManager != null)
 					{
-						string text = NetworkBehaviourSingleton<ServerManager>.Instance.ServerConfig.name;
+						string text = PuckApi.GetServerName(serverManager);
+						if (string.IsNullOrWhiteSpace(text) && serverManager.ServerConfig != null)
+						{
+							text = serverManager.ServerConfig.name;
+						}
 						if (!string.IsNullOrEmpty(text))
 						{
 							int num = text.IndexOf('|');
@@ -3321,21 +3410,17 @@ private static bool _askForKick = false;
 			Logging.Log("Subscribing to events.", ServerConfig, bypassConfig: true);
 			if (ServerFunc.IsDedicatedServer())
 			{
-								EventManager.AddEventListener("Event_Everyone_OnClientConnected", Event_OnClientConnected);
-								EventManager.AddEventListener("Event_Everyone_OnClientDisconnected", Event_OnClientDisconnected);
-								EventManager.AddEventListener("Event_Everyone_OnPlayerGameStateChanged", Event_OnPlayerGameStateChanged);
-								EventManager.AddEventListener("oomtm450_stats", Event_OnStatsTrigger);
-								EventManager.AddEventListener("oomtm450_ruleset", Event_OnRulesetTrigger);
-								EventManager.AddEventListener("Event_Server_OnChatCommand", Event_OnServerChatCommand);
-								EventManager.AddEventListener("Event_Server_OnVoteSuccess", Event_OnVoteSuccess);
-								EventManager.AddEventListener("Event_Shootout_Begin", Event_OnShootoutBegin);
-								EventManager.AddEventListener("Event_Shootout_CurrentShooter", Event_OnShootoutCurrentShooter);
-								EventManager.AddEventListener("Event_Shootout_AttemptResult", Event_OnShootoutAttemptResult);
-								EventManager.AddEventListener("Event_Shootout_Win", Event_OnShootoutWin);
+				PuckApi.Subscribe("ApprovedClientConnected", OnOfficialApprovedClientConnected);
+				PuckApi.Subscribe("ApprovedClientDisconnected", OnOfficialApprovedClientDisconnected);
+				PuckApi.Subscribe("PlayerGameStateChanged", OnOfficialPlayerGameStateChanged);
+				PuckApi.Subscribe("ChatCommandReceived", OnOfficialChatCommandReceived);
+				PuckApi.Subscribe("VoteEnded", OnOfficialVoteEnded);
+				PuckApi.Subscribe("GoalScored", OnOfficialGoalScored);
+				PuckApi.Subscribe("PuckSpawned", OnOfficialPuckSpawned);
 			}
 			else
 			{
-								EventManager.AddEventListener("Event_OnClientStopped", Event_OnClientStopped);
+				PuckApi.Subscribe("ClientStopped", OnOfficialClientStopped);
 								AddNetworkPerformanceEventListeners();
 			}
 			_combinedBatchClients.Clear();
@@ -3371,23 +3456,19 @@ private static bool _askForKick = false;
 			NetworkCommunication.RemoveFromNotLogList(DATA_NAMES_TO_IGNORE);
 			if (ServerFunc.IsDedicatedServer())
 			{
-								EventManager.RemoveEventListener("Event_Everyone_OnClientConnected", Event_OnClientConnected);
-								EventManager.RemoveEventListener("Event_Everyone_OnClientDisconnected", Event_OnClientDisconnected);
-								EventManager.RemoveEventListener("Event_Everyone_OnPlayerGameStateChanged", Event_OnPlayerGameStateChanged);
-								EventManager.RemoveEventListener("oomtm450_stats", Event_OnStatsTrigger);
-								EventManager.RemoveEventListener("oomtm450_ruleset", Event_OnRulesetTrigger);
-								EventManager.RemoveEventListener("Event_Server_OnChatCommand", Event_OnServerChatCommand);
-								EventManager.RemoveEventListener("Event_Server_OnVoteSuccess", Event_OnVoteSuccess);
-								EventManager.RemoveEventListener("Event_Shootout_Begin", Event_OnShootoutBegin);
-								EventManager.RemoveEventListener("Event_Shootout_CurrentShooter", Event_OnShootoutCurrentShooter);
-								EventManager.RemoveEventListener("Event_Shootout_AttemptResult", Event_OnShootoutAttemptResult);
-				EventManager.RemoveEventListener("Event_Shootout_Win", Event_OnShootoutWin);
+				PuckApi.Unsubscribe("ApprovedClientConnected", OnOfficialApprovedClientConnected);
+				PuckApi.Unsubscribe("ApprovedClientDisconnected", OnOfficialApprovedClientDisconnected);
+				PuckApi.Unsubscribe("PlayerGameStateChanged", OnOfficialPlayerGameStateChanged);
+				PuckApi.Unsubscribe("ChatCommandReceived", OnOfficialChatCommandReceived);
+				PuckApi.Unsubscribe("VoteEnded", OnOfficialVoteEnded);
+				PuckApi.Unsubscribe("GoalScored", OnOfficialGoalScored);
+				PuckApi.Unsubscribe("PuckSpawned", OnOfficialPuckSpawned);
 				ClearCurrentGameShootoutBoxscoreState();
 				NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler("oomtm450_stats_client");
 			}
 			else
 			{
-								EventManager.RemoveEventListener("Event_OnClientStopped", Event_OnClientStopped);
+				PuckApi.Unsubscribe("ClientStopped", OnOfficialClientStopped);
 								RemoveNetworkPerformanceEventListeners();
 				Event_OnClientStopped(new Dictionary<string, object>());
 				NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler("oomtm450_stats_server");
@@ -3421,12 +3502,12 @@ private static bool _askForKick = false;
 
 	private static bool CanSendSystemChatMessage()
 	{
-		return NetworkBehaviourSingleton<ChatManager>.Instance != null;
+		return CurrentNetworkBehaviourSingleton<ChatManager>.Instance != null;
 	}
 
 	private static void SendSystemChatMessage(string message)
 	{
-		ChatManager instance = NetworkBehaviourSingleton<ChatManager>.Instance;
+		ChatManager instance = CurrentNetworkBehaviourSingleton<ChatManager>.Instance;
 		if (instance == null || string.IsNullOrEmpty(message))
 		{
 			return;
@@ -3473,37 +3554,67 @@ private static bool _askForKick = false;
 		instance.AddChatMessage(chatMessage);
 	}
 
-	private static UIScoreboard GetUIScoreboard()
+	private static CurrentUIScoreboard GetUIScoreboard()
 	{
-		return MonoBehaviourSingleton<UIManager>.Instance?.Scoreboard;
+		CurrentUIManager instance = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance;
+		if (instance == null)
+		{
+			return null;
+		}
+		if (!SystemFunc.TryGetPrivateField(typeof(CurrentUIManager), instance, "views", out List<CurrentUIView> views) || views == null)
+		{
+			return null;
+		}
+		return views.OfType<CurrentUIScoreboard>().FirstOrDefault();
 	}
 
 	private static VisualElement GetScoreboardContainer()
 	{
-		UIScoreboard uIScoreboard = GetUIScoreboard();
+		CurrentUIScoreboard uIScoreboard = GetUIScoreboard();
 		if (uIScoreboard == null)
 		{
 			return null;
 		}
-		if (SystemFunc.TryGetPrivateField(typeof(UIScoreboard), uIScoreboard, "scoreboard", out VisualElement value))
+		if (SystemFunc.TryGetPrivateField(typeof(CurrentUIScoreboard), uIScoreboard, "scoreboard", out VisualElement value))
 		{
 			return value;
 		}
-		return MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+		return CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 	}
 
 	private static Dictionary<Player, VisualElement> GetScoreboardPlayerMap()
 	{
-		UIScoreboard uIScoreboard = GetUIScoreboard();
-		if (uIScoreboard == null)
+		Dictionary<Player, VisualElement> result = new Dictionary<Player, VisualElement>();
+		CurrentUIScoreboard scoreboard = GetUIScoreboard();
+		if (scoreboard == null || !SystemFunc.TryGetPrivateField(typeof(CurrentUIScoreboard), scoreboard, "playerRows", out object playerRows) || playerRows == null)
 		{
-			return null;
+			return result;
 		}
-		if (SystemFunc.TryGetPrivateField(typeof(UIScoreboard), uIScoreboard, "playerVisualElementMap", out Dictionary<Player, VisualElement> value))
+		MethodInfo tryGetRow = playerRows.GetType().GetMethod("TryGetRow", BindingFlags.Instance | BindingFlags.Public);
+		if (tryGetRow == null)
 		{
-			return value;
+			return result;
 		}
-		return null;
+		foreach (Player player in PuckApi.GetPlayers())
+		{
+			if (player == null || !player)
+			{
+				continue;
+			}
+			object[] arguments = new object[2] { player, null };
+			try
+			{
+				if ((bool)tryGetRow.Invoke(playerRows, arguments) && arguments[1] is VisualElement row && row != null)
+				{
+					result[player] = row;
+				}
+			}
+			catch (Exception arg)
+			{
+				Logging.LogError($"Error resolving native scoreboard row for {PuckApi.Username(player)}: {arg}", _clientConfig);
+			}
+		}
+		return result;
 	}
 
 	public static void Event_OnStatsTrigger(Dictionary<string, object> message)
@@ -3527,7 +3638,7 @@ private static bool _askForKick = false;
 					continue;
 				}
 				string text = item.Value?.ToString();
-				_sendSavePercDuringGoalNextFrame_Player = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(text);
+				_sendSavePercDuringGoalNextFrame_Player = PuckApi.GetPlayerBySteamId(text);
 				if (_sendSavePercDuringGoalNextFrame_Player == null || !_sendSavePercDuringGoalNextFrame_Player)
 				{
 					Logging.LogError("_sendSavePercDuringGoalNextFrame_Player is null.", ServerConfig);
@@ -3666,7 +3777,6 @@ private static bool _askForKick = false;
 			Server_RegisterNamedMessageHandler();
 			ulong num = (ulong)message["clientId"];
             _combinedBatchClients.Remove(num);
-			MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerByClientId(num).SteamId.Value.ToString();
 			try
 			{
 				_players_ClientId_SteamId.Add(num, "");
@@ -3783,7 +3893,7 @@ private static bool _askForKick = false;
 		{
 			if (string.IsNullOrEmpty(item.Value))
 			{
-				dictionary.Add(item.Key, MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerByClientId(item.Key).SteamId.Value.ToString());
+				dictionary.Add(item.Key, PuckApi.SteamId(PuckApi.GetPlayerByClientId(item.Key)));
 			}
 		}
 		foreach (KeyValuePair<ulong, string> item2 in dictionary)
@@ -3794,7 +3904,7 @@ private static bool _askForKick = false;
 				Logging.Log($"Added clientId {item2.Key} linked to Steam Id {item2.Value}.", ServerConfig);
 			}
 		}
-		string text = ((Player)message["player"]).SteamId.Value.ToString();
+		string text = PuckApi.SteamId((Player)message["player"]);
 		if (string.IsNullOrEmpty(text))
 		{
 			return;
@@ -3856,18 +3966,18 @@ private static bool _askForKick = false;
 			}
 			_hitsTaken[hitteeSteamId]++;
 		}
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(hitterSteamId);
-		Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(hitteeSteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(hitterSteamId);
+		Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(hitteeSteamId);
 		if (playerBySteamId != null && (bool)playerBySteamId)
 		{
 			Vector3 position = playerBySteamId.transform.position;
-			Vector3 velocity = playerBySteamId.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero;
+				Vector3 velocity = playerBySteamId.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero;
 			RecordPlayByPlayEventInternal(PlayByPlayEventType.Hit, playerBySteamId, position, velocity);
 		}
 		if (playerBySteamId2 != null && (bool)playerBySteamId2)
 		{
 			Vector3 position2 = playerBySteamId2.transform.position;
-			Vector3 velocity2 = playerBySteamId2.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero;
+				Vector3 velocity2 = playerBySteamId2.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero;
 			RecordPlayByPlayEventInternal(PlayByPlayEventType.Hit, playerBySteamId2, position2, velocity2, "failed");
 		}
 	}
@@ -3912,12 +4022,12 @@ private static bool _askForKick = false;
 				}
 			}
 		}
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(blockerSteamId);
-		Puck puck = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck();
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(blockerSteamId);
+		Puck puck = PuckApi.GetPuck();
 		if (playerBySteamId != null && (bool)playerBySteamId && puck != null)
 		{
 			Vector3 position = puck.transform.position;
-			Vector3 velocity = puck.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero;
+			Vector3 velocity = puck.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero;
 			float value2 = ((blockGameTime > 0f) ? blockGameTime : GetCurrentGameTime());
 			RecordPlayByPlayEventInternal(PlayByPlayEventType.Block, playerBySteamId, position, velocity, outcome, null, null, skipPossessionReset: false, value2);
 		}
@@ -3945,7 +4055,7 @@ private static bool _askForKick = false;
 		value2 = _takeaways[takeawaySteamId];
 		QueueStatUpdate(dataName, value2.ToString());
 		LogTakeaways(takeawaySteamId, _takeaways[takeawaySteamId]);
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(takeawaySteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(takeawaySteamId);
 		if (playerBySteamId != null && (bool)playerBySteamId)
 		{
 			PlayerTeam value3 = playerBySteamId.Team;
@@ -4076,7 +4186,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		{
 			return;
 		}
-		string text = player.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(player);
 		if (!string.IsNullOrEmpty(text) && text != "0")
 		{
 			_lastPostHitShooterSteamId = text;
@@ -4097,11 +4207,11 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 			EventType = eventType,
 			GameTime = gameTime,
 			Period = GetCurrentPeriod(),
-			PlayerSteamId = player.SteamId.Value.ToString(),
-			PlayerName = player.Username.Value.ToString(),
+			PlayerSteamId = PuckApi.SteamId(player),
+			PlayerName = PuckApi.Username(player),
 			PlayerTeam = (int)player.Team,
 			PlayerPosition = GetPlayerPosition(player),
-			PlayerJersey = player.Number.Value,
+			PlayerJersey = PuckApi.Number(player),
 			PlayerSpeed = GetPlayerSpeed(player),
 			Zone = DetermineEventZone(position, player.Team),
 			Position = position,
@@ -4138,7 +4248,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		{
 			return;
 		}
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(shooterSteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(shooterSteamId);
 		if (!_postHits.TryGetValue(shooterSteamId, out var value))
 		{
 			_postHits.Add(shooterSteamId, 0);
@@ -4180,7 +4290,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 			return;
 		}
 		Vector3 position = puck.transform.position;
-		Vector3 velocity = puck.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero;
+		Vector3 velocity = puck.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero;
 		EventZone value2 = DetermineEventZone(position, player.Team);
 		_lastPlayerZone[playerSteamId] = value2;
 		if (!flag)
@@ -4203,7 +4313,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		{
 			_lastEvent.EventType = PlayByPlayEventType.Pass;
 			_lastEvent.Outcome = "successful";
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(text);
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(text);
 			if (!_passes.TryGetValue(text, out value3))
 			{
 				_passes.Add(text, 0);
@@ -4405,7 +4515,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 			{
 				return;
 			}
-			string text = player.SteamId.Value.ToString();
+			string text = PuckApi.SteamId(player);
 			PlayByPlayEvent playByPlayEvent = null;
 			int num4 = 0;
 			if (_playByPlayEvents.Count > 0)
@@ -4469,7 +4579,6 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 					}
 				}
 			}
-			bool flag3 = false;
 			if (!((playByPlayEvent2 == null || _playByPlayEvents.Count <= 0) ? ((DateTime.UtcNow - _lastPossession.Date).TotalMilliseconds < 4000.0) : (_playByPlayEvents[_playByPlayEvents.Count - 1].GameTime - playByPlayEvent2.GameTime <= 4f)))
 			{
 				return;
@@ -4599,15 +4708,15 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 			}
 			ProcessTakeaways(text);
 			ProcessTurnovers(text3);
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(text);
-			Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(text3);
-			Puck puck = MonoBehaviourSingleton<PuckManager>.Instance?.GetPuck();
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(text);
+			Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(text3);
+			Puck puck = PuckApi.GetPuck();
 			if (!(playerBySteamId != null) || !playerBySteamId || !(playerBySteamId2 != null) || !playerBySteamId2 || !(puck != null))
 			{
 				return;
 			}
 			Vector3 position = puck.transform.position;
-			Vector3 velocity = puck.GetComponent<Rigidbody>()?.velocity ?? Vector3.zero;
+		Vector3 velocity = puck.GetComponent<Rigidbody>()?.linearVelocity ?? Vector3.zero;
 			string teamInPossessionOverride = ((playerBySteamId.Team == PlayerTeam.Red) ? "Blue" : "Red");
 			string teamInPossessionOverride2 = ((playerBySteamId2.Team == PlayerTeam.Red) ? "Blue" : "Red");
 			RecordPlayByPlayEventInternal(PlayByPlayEventType.Takeaway, playerBySteamId, position, velocity, "successful", "", null, skipPossessionReset: true, (turnoverGameTime > 0f) ? new float?(turnoverGameTime) : ((float?)null), teamInPossessionOverride);
@@ -4656,7 +4765,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		value2 = _turnovers[turnoverSteamId];
 		QueueStatUpdate(dataName, value2.ToString());
 		LogTurnovers(turnoverSteamId, _turnovers[turnoverSteamId]);
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(turnoverSteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(turnoverSteamId);
 		if (playerBySteamId != null && (bool)playerBySteamId)
 		{
 			PlayerTeam value3 = playerBySteamId.Team;
@@ -4684,7 +4793,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 				QueueStatUpdate("oomtm450_statsTURNOVER" + playerSteamId, _turnovers[playerSteamId].ToString());
 				LogTurnovers(playerSteamId, _turnovers[playerSteamId]);
 			}
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playerSteamId);
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(playerSteamId);
 			if (playerBySteamId != null && (bool)playerBySteamId)
 			{
 				PlayerTeam value3 = playerBySteamId.Team;
@@ -4702,7 +4811,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 					QueueStatUpdate("oomtm450_statsTAKEAWAY" + text, _takeaways[text].ToString());
 					LogTakeaways(text, _takeaways[text]);
 				}
-				Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(text);
+				Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(text);
 				if (playerBySteamId2 != null && (bool)playerBySteamId2)
 				{
 					PlayerTeam value6 = playerBySteamId2.Team;
@@ -4730,13 +4839,13 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 
 	private static void SampleLiveTimeOnIceFromGameClock()
 	{
-		if (!ServerFunc.IsDedicatedServer() || _paused || _isShootoutActive || !_logic || NetworkBehaviourSingleton<GameManager>.Instance == null)
+		if (!ServerFunc.IsDedicatedServer() || _paused || _isShootoutActive || !_logic || CurrentNetworkBehaviourSingleton<GameManager>.Instance == null)
 		{
 			return;
 		}
 		try
 		{
-			GameManager instance = NetworkBehaviourSingleton<GameManager>.Instance;
+			GameManager instance = CurrentNetworkBehaviourSingleton<GameManager>.Instance;
 			if (instance.Phase != GamePhase.Play)
 			{
 				ResetLiveTimeOnIceSamplingState();
@@ -4748,7 +4857,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 				ResetLiveTimeOnIceSamplingState();
 				return;
 			}
-			List<Player> players = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>();
+			List<Player> players = PuckApi.GetPlayers();
 			foreach (Player player in players)
 			{
 				if (player != null && player && PlayerFunc.IsPlayerPlaying(player))
@@ -4779,7 +4888,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 				{
 					continue;
 				}
-				string text = item.SteamId.Value.ToString();
+				string text = PuckApi.SteamId(item);
 				if (string.IsNullOrWhiteSpace(text))
 				{
 					continue;
@@ -4947,7 +5056,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 			}
 			foreach (string item2 in hashSet.ToList())
 			{
-				Player player = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(item2);
+				Player player = PuckApi.GetPlayerBySteamId(item2);
 				if (player != null && (bool)player && PlayerFunc.IsGoalie(player))
 				{
 					hashSet.Remove(item2);
@@ -4955,7 +5064,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 			}
 			foreach (string item3 in hashSet2.ToList())
 			{
-				Player player2 = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(item3);
+				Player player2 = PuckApi.GetPlayerBySteamId(item3);
 				if (player2 != null && (bool)player2 && PlayerFunc.IsGoalie(player2))
 				{
 					hashSet2.Remove(item3);
@@ -5001,7 +5110,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		string dataName = "oomtm450_statsPUCK_BATTLE_WINS" + winnerSteamId;
 		value = _puckBattleWins[winnerSteamId];
 		QueueStatUpdate(dataName, value.ToString());
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(winnerSteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(winnerSteamId);
 		if (playerBySteamId != null && (bool)playerBySteamId && !PlayerFunc.IsGoalie(playerBySteamId))
 		{
 			PlayerTeam value2 = playerBySteamId.Team;
@@ -5025,7 +5134,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		string dataName = "oomtm450_statsPUCK_BATTLE_LOSSES" + loserSteamId;
 		value = _puckBattleLosses[loserSteamId];
 		QueueStatUpdate(dataName, value.ToString());
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(loserSteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(loserSteamId);
 		if (playerBySteamId != null && (bool)playerBySteamId && !PlayerFunc.IsGoalie(playerBySteamId))
 		{
 			PlayerTeam value2 = playerBySteamId.Team;
@@ -5091,7 +5200,7 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		{
 			_collisionHookInvocationCounts.Add(hookName, value);
 		}
-		GamePhase gamePhase = NetworkBehaviourSingleton<GameManager>.Instance?.Phase ?? GamePhase.None;
+		GamePhase gamePhase = CurrentNetworkBehaviourSingleton<GameManager>.Instance?.Phase ?? GamePhase.None;
 		Stick component = collision?.gameObject?.GetComponent<Stick>();
 		PlayerBody component2 = collision?.gameObject?.GetComponent<PlayerBody>();
 		PlayerBody componentInParent = collision?.gameObject?.GetComponentInParent<PlayerBody>();
@@ -5107,12 +5216,12 @@ private static string MergeGoalieSaveSurface(string existingSurface, string inco
 		{
 			return "<no-player>";
 		}
-		string text = player.Username.Value.ToString();
+		string text = PuckApi.Username(player);
 		if (string.IsNullOrWhiteSpace(text))
 		{
 			text = "<unnamed>";
 		}
-		string text2 = player.SteamId.Value.ToString();
+		string text2 = PuckApi.SteamId(player);
 		if (text2.Length > 6)
 		{
 			text2 = text2.Substring(text2.Length - 6);
@@ -5152,7 +5261,7 @@ private static string GetCollisionDiagnosticLabel(Collision collision)
 		{
 			long num = x.Value?.ElapsedMilliseconds ?? (-1);
 			long num2 = (_lastTimeOnCollisionStayOrExitWasCalled.TryGetValue(x.Key, out var value) ? value.ElapsedMilliseconds : (-1));
-			Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(x.Key);
+			Player playerBySteamId = PuckApi.GetPlayerBySteamId(x.Key);
 			string text = ((playerBySteamId != null && (bool)playerBySteamId) ? GetDiagnosticPlayerLabel(playerBySteamId) : x.Key);
 			return $"{text}:touch={num}ms,lastContact={num2}ms";
 		});
@@ -5170,11 +5279,11 @@ private static string GetCollisionDiagnosticLabel(Collision collision)
 
 	private static void ResolvePossessionFromTouchState()
 	{
-		if (!ServerFunc.IsDedicatedServer() || _paused || !_logic || MonoBehaviourSingleton<PlayerManager>.Instance == null || MonoBehaviourSingleton<PuckManager>.Instance == null || NetworkBehaviourSingleton<GameManager>.Instance == null || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play)
+		if (!ServerFunc.IsDedicatedServer() || _paused || !_logic || CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null || CurrentMonoBehaviourSingleton<PuckManager>.Instance == null || CurrentNetworkBehaviourSingleton<GameManager>.Instance == null || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play)
 		{
 			return;
 		}
-		Puck puck = MonoBehaviourSingleton<PuckManager>.Instance.GetPuck();
+		Puck puck = PuckApi.GetPuck();
 		string playerSteamIdInPossession = PlayerFunc.GetPlayerSteamIdInPossession(ServerConfig.MinPossessionMilliseconds, ServerConfig.MaxPossessionMilliseconds, _playersCurrentPuckTouch, _lastTimeOnCollisionStayOrExitWasCalled);
 		if (string.IsNullOrEmpty(playerSteamIdInPossession))
 		{
@@ -5189,7 +5298,7 @@ private static string GetCollisionDiagnosticLabel(Collision collision)
 			UpdateTeamPossessionTime(PlayerTeam.None);
 			return;
 		}
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playerSteamIdInPossession);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(playerSteamIdInPossession);
 		if (!PlayerFunc.IsPlayerPlaying(playerBySteamId) || PlayerFunc.IsGoalie(playerBySteamId))
 		{
 			if (TrackingDiagnosticsEnabled())
@@ -5229,7 +5338,7 @@ private static string GetCollisionDiagnosticLabel(Collision collision)
 		{
 			return;
 		}
-		string text = player.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(player);
 		if (string.IsNullOrWhiteSpace(text))
 		{
 			return;
@@ -5273,7 +5382,7 @@ private static string GetCollisionDiagnosticLabel(Collision collision)
 		{
 			return;
 		}
-		string text = player.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(player);
 		if (string.IsNullOrWhiteSpace(text))
 		{
 			return;

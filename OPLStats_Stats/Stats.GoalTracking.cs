@@ -83,7 +83,7 @@ public partial class Stats
 
 	private static void RecoverGoalParticipantsFromTracking(PlayerTeam byTeam, ref Player goalPlayer, ref Player assistPlayer, ref Player secondAssistPlayer)
 	{
-		if ((goalPlayer == null || !(bool)goalPlayer) && MonoBehaviourSingleton<PlayerManager>.Instance != null)
+		if ((goalPlayer == null || !(bool)goalPlayer) && CurrentMonoBehaviourSingleton<PlayerManager>.Instance != null)
 		{
 			goalPlayer = ResolveTrackedAttackingPlayer(byTeam);
 		}
@@ -104,11 +104,11 @@ public partial class Stats
 
 	private static Player ResolveTrackedAttackingPlayer(PlayerTeam byTeam)
 	{
-		if (MonoBehaviourSingleton<PlayerManager>.Instance == null || !_lastPlayerOnPuckTipIncludedSteamId.TryGetValue(byTeam, out var value) || string.IsNullOrWhiteSpace(value.SteamId))
+		if (CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null || !_lastPlayerOnPuckTipIncludedSteamId.TryGetValue(byTeam, out var value) || string.IsNullOrWhiteSpace(value.SteamId))
 		{
 			return null;
 		}
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(value.SteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(value.SteamId);
 		if (playerBySteamId == null || !(bool)playerBySteamId || playerBySteamId.Team != byTeam)
 		{
 			return null;
@@ -119,11 +119,11 @@ public partial class Stats
 	private static List<Player> ResolveGoalAssistCandidates(PlayerTeam byTeam, Player goalPlayer)
 	{
 		List<Player> list = new List<Player>();
-		if (goalPlayer == null || !(bool)goalPlayer || MonoBehaviourSingleton<PlayerManager>.Instance == null || _playByPlayEvents.Count == 0)
+		if (goalPlayer == null || !(bool)goalPlayer || CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null || _playByPlayEvents.Count == 0)
 		{
 			return list;
 		}
-		string text = goalPlayer.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(goalPlayer);
 		HashSet<string> hashSet = new HashSet<string>(StringComparer.Ordinal)
 		{
 			text
@@ -143,7 +143,7 @@ public partial class Stats
 				{
 					continue;
 				}
-				Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playByPlayEvent2.PlayerSteamId);
+				Player playerBySteamId = PuckApi.GetPlayerBySteamId(playByPlayEvent2.PlayerSteamId);
 				if (playerBySteamId != null && (bool)playerBySteamId)
 				{
 					hashSet.Add(playByPlayEvent2.PlayerSteamId);
@@ -184,7 +184,7 @@ public partial class Stats
 			{
 				continue;
 			}
-			Player playerBySteamId2 = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(playByPlayEvent3.PlayerSteamId);
+			Player playerBySteamId2 = PuckApi.GetPlayerBySteamId(playByPlayEvent3.PlayerSteamId);
 			if (playerBySteamId2 != null && (bool)playerBySteamId2)
 			{
 				hashSet.Add(playByPlayEvent3.PlayerSteamId);
@@ -200,7 +200,7 @@ public partial class Stats
 		{
 			return -1;
 		}
-		string text = goalPlayer.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(goalPlayer);
 		float currentGameTime = GetCurrentGameTime();
 		int currentPeriod = GetCurrentPeriod();
 		for (int i = _playByPlayEvents.Count - 1; i >= 0; i--)
@@ -305,14 +305,14 @@ public partial class Stats
 		{
 			secondAssistPlayer = null;
 		}
-		string text = goalPlayer?.SteamId.Value.ToString();
-		string text2 = assistPlayer?.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(goalPlayer);
+		string text2 = PuckApi.SteamId(assistPlayer);
 		if (!string.IsNullOrWhiteSpace(text) && string.Equals(text2, text, StringComparison.Ordinal))
 		{
 			assistPlayer = null;
 			text2 = null;
 		}
-		string text3 = secondAssistPlayer?.SteamId.Value.ToString();
+		string text3 = PuckApi.SteamId(secondAssistPlayer);
 		if (!string.IsNullOrWhiteSpace(text3) && (string.Equals(text3, text, StringComparison.Ordinal) || string.Equals(text3, text2, StringComparison.Ordinal)))
 		{
 			secondAssistPlayer = null;
@@ -338,10 +338,10 @@ public partial class Stats
 		{
 			return;
 		}
-		_currentOwnGoalPlayerSteamId = player.SteamId.Value.ToString();
+		_currentOwnGoalPlayerSteamId = PuckApi.SteamId(player);
 		if (announceOwnGoal)
 		{
-			SendSystemChatMessage($"OWN GOAL BY {player.Username.Value}");
+			SendSystemChatMessage($"OWN GOAL BY {PuckApi.Username(player)}");
 		}
 	}
 
@@ -394,11 +394,11 @@ public partial class Stats
 	private static void AuditGoalTrackingAgainstOfficialStats(bool applyCorrections)
 	{
 		if (!applyCorrections && !TrackingDiagnosticsEnabled()) return;
-		if (!ServerFunc.IsDedicatedServer() || MonoBehaviourSingleton<PlayerManager>.Instance == null)
+		if (!ServerFunc.IsDedicatedServer() || CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null)
 		{
 			return;
 		}
-		List<Player> players = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers();
+		List<Player> players = PuckApi.GetPlayers();
 		if (players == null || players.Count == 0)
 		{
 			return;
@@ -411,13 +411,13 @@ public partial class Stats
 			{
 				continue;
 			}
-			string text = item.SteamId.Value.ToString();
+			string text = PuckApi.SteamId(item);
 			if (string.IsNullOrWhiteSpace(text))
 			{
 				continue;
 			}
-			dictionary[text] = Math.Max(0, item.Goals.Value);
-			dictionary2[text] = Math.Max(0, item.Assists.Value);
+			dictionary[text] = Math.Max(0, PuckApi.Goals(item));
+			dictionary2[text] = Math.Max(0, PuckApi.Assists(item));
 		}
 		bool flag = false;
 		if (applyCorrections)
@@ -448,15 +448,15 @@ public partial class Stats
 				}
 			}
 		}
-		if (NetworkBehaviourSingleton<GameManager>.Instance != null)
+		if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null)
 		{
 			int num2 = _goals.Count((GoalInfo g) => string.Equals(g.Team, "Red", StringComparison.OrdinalIgnoreCase));
 			int num3 = _goals.Count((GoalInfo g) => string.Equals(g.Team, "Blue", StringComparison.OrdinalIgnoreCase));
-			if (num2 != NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore || num3 != NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore)
+			if (num2 != CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore || num3 != CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore)
 			{
 				if (TrackingDiagnosticsEnabled())
 				{
-					LogTrackingDiagnostic("goal-audit-team-score", $"Goal tracking audit mismatch for team totals: trackedRed={num2}, trackedBlue={num3}, officialRed={NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore}, officialBlue={NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore}.", minIntervalMilliseconds: 1500);
+					LogTrackingDiagnostic("goal-audit-team-score", $"Goal tracking audit mismatch for team totals: trackedRed={num2}, trackedBlue={num3}, officialRed={CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore}, officialBlue={CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore}.", minIntervalMilliseconds: 1500);
 				}
 			}
 		}

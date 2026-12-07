@@ -26,7 +26,7 @@ public partial class Stats
 		ResetPuckWasSavedOrBlockedChecks();
 		if (!_lastShotWasCounted[player.Team])
 		{
-			string playerSteamId = player.SteamId.Value.ToString();
+			string playerSteamId = PuckApi.SteamId(player);
 			if (string.IsNullOrEmpty(playerSteamId))
 			{
 				return true;
@@ -186,7 +186,7 @@ public partial class Stats
 			Player otherTeamGoalie = PlayerFunc.GetOtherTeamGoalie(player.Team);
 			if (otherTeamGoalie != null)
 			{
-				string text2 = otherTeamGoalie.SteamId.Value.ToString();
+				string text2 = PuckApi.SteamId(otherTeamGoalie);
 				bool flag4 = false;
 				PlayByPlayEvent playByPlayEvent5 = _playByPlayEvents.LastOrDefault((PlayByPlayEvent e) => e.PlayerSteamId == playerSteamId && e.EventType == PlayByPlayEventType.Shot && e.GameTime >= GetCurrentGameTime() - 3f);
 				if (playByPlayEvent5 != null)
@@ -244,7 +244,7 @@ public partial class Stats
 		{
 			return;
 		}
-		string _goaliePlayerSteamId = otherTeamGoalie.SteamId.Value.ToString();
+		string _goaliePlayerSteamId = PuckApi.SteamId(otherTeamGoalie);
 		if (!_savePerc.TryGetValue(_goaliePlayerSteamId, out (int, int) value))
 		{
 			_savePerc.Add(_goaliePlayerSteamId, (0, 0));
@@ -334,7 +334,7 @@ public partial class Stats
 
 	private static PlayByPlayEvent RecordPlayByPlayEventInternal(PlayByPlayEventType eventType, Player player, Vector3 position, Vector3 velocity, string outcome = "successful", string flags = "", float? playerSpeedOverride = null, bool skipPossessionReset = false, float? gameTimeOverride = null, string teamInPossessionOverride = null)
 	{
-		if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance == null || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic || player == null || !player)
+		if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance == null || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.Play || !_logic || player == null || !player)
 		{
 			return null;
 		}
@@ -352,7 +352,7 @@ public partial class Stats
 		}
 		try
 		{
-			string text = player.SteamId.Value.ToString();
+			string text = PuckApi.SteamId(player);
 			if (string.IsNullOrEmpty(text))
 			{
 				return null;
@@ -464,10 +464,10 @@ public partial class Stats
 				GameTime = num,
 				Period = currentPeriod,
 				PlayerSteamId = text,
-				PlayerName = player.Username.Value.ToString(),
+				PlayerName = PuckApi.Username(player),
 				PlayerTeam = (int)value,
 				PlayerPosition = playerPosition,
-				PlayerJersey = player.Number.Value,
+				PlayerJersey = PuckApi.Number(player),
 				PlayerSpeed = (playerSpeedOverride ?? GetPlayerSpeed(player)),
 				Zone = zone,
 				Position = position,
@@ -607,16 +607,16 @@ public partial class Stats
 
 	private static void RecordFaceoffEvent()
 	{
-		if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance == null || !_logic)
+		if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance == null || !_logic)
 		{
 			return;
 		}
 		try
 		{
 			ResolvePendingFaceoffOnTrackingStop();
-			if (!(MonoBehaviourSingleton<PlayerManager>.Instance == null))
+			if (!(CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null))
 			{
-				List<Player> players = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers();
+				List<Player> players = PuckApi.GetPlayers();
 				if (players != null)
 				{
 					float currentGameTime = GetCurrentGameTime();
@@ -694,11 +694,11 @@ public partial class Stats
 			EventType = PlayByPlayEventType.FaceoffOutcome,
 			GameTime = gameTime,
 			Period = period,
-			PlayerSteamId = player.SteamId.Value.ToString(),
-			PlayerName = player.Username.Value.ToString(),
+			PlayerSteamId = PuckApi.SteamId(player),
+			PlayerName = PuckApi.Username(player),
 			PlayerTeam = (int)team,
 			PlayerPosition = "C",
-			PlayerJersey = player.Number.Value,
+			PlayerJersey = PuckApi.Number(player),
 			PlayerSpeed = GetPlayerSpeed(player),
 			Zone = EventZone.Neutral,
 			Position = centerIce,
@@ -750,13 +750,13 @@ public partial class Stats
 
 	private static void RecordFaceoffOutcome(PlayerTeam winningTeam, bool won)
 	{
-		if (!ServerFunc.IsDedicatedServer() || _paused || NetworkBehaviourSingleton<GameManager>.Instance == null || NetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.FaceOff || !_logic)
+		if (!ServerFunc.IsDedicatedServer() || _paused || CurrentNetworkBehaviourSingleton<GameManager>.Instance == null || CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase != GamePhase.FaceOff || !_logic)
 		{
 			return;
 		}
 		try
 		{
-			if (MonoBehaviourSingleton<PlayerManager>.Instance == null || MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers() == null)
+			if (PuckApi.GetPlayers() == null)
 			{
 				return;
 			}
@@ -817,11 +817,11 @@ public partial class Stats
 				EventType = PlayByPlayEventType.FaceoffOutcome,
 				GameTime = gameTime,
 				Period = period,
-				PlayerSteamId = player.SteamId.Value.ToString(),
-				PlayerName = player.Username.Value.ToString(),
+				PlayerSteamId = PuckApi.SteamId(player),
+				PlayerName = PuckApi.Username(player),
 				PlayerTeam = (int)team,
 				PlayerPosition = "C",
-				PlayerJersey = player.Number.Value,
+				PlayerJersey = PuckApi.Number(player),
 				PlayerSpeed = GetPlayerSpeed(player),
 				Zone = EventZone.Neutral,
 				Position = centerIce,
@@ -895,13 +895,13 @@ public partial class Stats
 
 	private static float GetCurrentGameTime()
 	{
-		if (NetworkBehaviourSingleton<GameManager>.Instance == null)
+		if (CurrentNetworkBehaviourSingleton<GameManager>.Instance == null)
 		{
 			return 0f;
 		}
 		try
 		{
-			int time = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.Tick;
+			int time = CurrentNetworkBehaviourSingleton<GameManager>.Instance.Tick;
 			float num = 300f - (float)time;
 			int currentPeriod = GetCurrentPeriod();
 			float num2 = ((currentPeriod <= 0) ? num : ((float)(currentPeriod - 1) * 300f + num));
@@ -913,7 +913,7 @@ public partial class Stats
 				_lastCountdownValue = time;
 				_fractionalSecondTimer = 0f;
 			}
-			if (NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.FaceOff)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.FaceOff)
 			{
 				if (_lastUnityTimeForGameTime <= 0f || _lastCountdownValue == -1)
 				{
@@ -950,15 +950,15 @@ public partial class Stats
 
 	private static string GetScoreState(PlayerTeam teamInPossession)
 	{
-		if (NetworkBehaviourSingleton<GameManager>.Instance == null)
+		if (CurrentNetworkBehaviourSingleton<GameManager>.Instance == null)
 		{
 			return "0-0";
 		}
 		try
 		{
-			GameState value = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value;
-			int blueScore = value.BlueScore;
-			int redScore = value.RedScore;
+			GameManager gameManager = CurrentNetworkBehaviourSingleton<GameManager>.Instance;
+			int blueScore = gameManager.BlueScore;
+			int redScore = gameManager.RedScore;
 			return teamInPossession switch
 			{
 				PlayerTeam.Red => $"{blueScore}-{redScore}",
@@ -974,13 +974,13 @@ public partial class Stats
 
 	private static int GetCurrentPeriod()
 	{
-		if (NetworkBehaviourSingleton<GameManager>.Instance == null)
+		if (CurrentNetworkBehaviourSingleton<GameManager>.Instance == null)
 		{
 			return 0;
 		}
 		try
 		{
-			int period = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.Period;
+			int period = CurrentNetworkBehaviourSingleton<GameManager>.Instance.Period;
 			if (period > 0)
 			{
 				return period;
@@ -1051,11 +1051,11 @@ public partial class Stats
 	{
 		try
 		{
-			if (MonoBehaviourSingleton<PlayerManager>.Instance == null)
+			if (CurrentMonoBehaviourSingleton<PlayerManager>.Instance == null)
 			{
 				return;
 			}
-			List<Player> players = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayers();
+			List<Player> players = PuckApi.GetPlayers();
 			if (players != null)
 			{
 				PlayerTeam playerTeam = (PlayerTeam)gameEvent.PlayerTeam;
@@ -1077,7 +1077,7 @@ public partial class Stats
                     string position = GetPlayerPosition(player);
                     int role = position == "C" || position == "LW" || position == "RW" ? 0 : position == "LD" || position == "RD" ? 1 : position == "G" ? 2 : -1;
                     if (role < 0) continue;
-                    string id = $"=\"{player.SteamId.Value}\"";
+                    string id = $"=\"{PuckApi.SteamId(player)}\"";
                     if (player.Team == playerTeam) rosters[role].Add(id);
                     if (player.Team == opposingTeam) rosters[role + 3].Add(id);
                 }

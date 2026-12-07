@@ -92,7 +92,7 @@ public partial class Stats
 		{
 			return false;
 		}
-		return NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Warmup;
+		return CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Warmup;
 	}
 
 	private static bool ShouldUseClientPreviousGameSnapshot()
@@ -101,7 +101,7 @@ public partial class Stats
 		{
 			return false;
 		}
-		return NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Warmup;
+		return CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Warmup;
 	}
 
 	private static bool IsClientPreviousGameParticipant(string playerSteamId)
@@ -158,7 +158,7 @@ public partial class Stats
 		}
 		if (player != null && (bool)player)
 		{
-			return player.Username.Value.ToString();
+			return PuckApi.Username(player);
 		}
 		return playerSteamId;
 	}
@@ -543,9 +543,9 @@ public partial class Stats
 		}
 		try
 		{
-			if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null)
 			{
-				return NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore > 0 || NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore > 0;
+				return CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore > 0 || CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore > 0;
 			}
 		}
 		catch

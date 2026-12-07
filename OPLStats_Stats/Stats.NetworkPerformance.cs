@@ -386,20 +386,53 @@ public partial class Stats
 
 	private static bool _clientNetworkPerformanceFinalSent;
 
+	private static void OnOfficialNetworkPerformanceGameStateChanged(object message)
+	{
+		Event_OnNetworkPerformanceGameStateChanged(new Dictionary<string, object>
+		{
+			["oldGameState"] = PuckApi.EventProperty<object>(message, "OldGameState"),
+			["newGameState"] = PuckApi.EventProperty<object>(message, "NewGameState")
+		});
+	}
+
+	private static void OnOfficialNetworkPerformanceApplicationDiagnostics(object message)
+	{
+		Event_OnNetworkPerformanceApplicationDiagnostics(new Dictionary<string, object>
+		{
+			["applicationDiagnostics"] = PuckApi.EventProperty<object>(message, "ApplicationDiagnostics") ?? message
+		});
+	}
+
+	private static void OnOfficialNetworkPerformanceNetworkDiagnostics(object message)
+	{
+		Event_OnNetworkPerformanceNetworkDiagnostics(new Dictionary<string, object>
+		{
+			["networkDiagnostics"] = PuckApi.EventProperty<object>(message, "NetworkDiagnostics") ?? message
+		});
+	}
+
+	private static void OnOfficialNetworkPerformanceObjectSynchronizationDiagnostics(object message)
+	{
+		Event_OnNetworkPerformanceObjectSynchronizationDiagnostics(new Dictionary<string, object>
+		{
+			["diagnosticsData"] = PuckApi.EventProperty<object>(message, "DiagnosticsData") ?? message
+		});
+	}
+
 	private static void AddNetworkPerformanceEventListeners()
 	{
-		EventManager.AddEventListener("Event_Everyone_OnGameStateChanged", Event_OnNetworkPerformanceGameStateChanged);
-		EventManager.AddEventListener("Event_OnApplicationDiagnostics", Event_OnNetworkPerformanceApplicationDiagnostics);
-		EventManager.AddEventListener("Event_Client_OnNetworkDiagnostics", Event_OnNetworkPerformanceNetworkDiagnostics);
-		EventManager.AddEventListener("Event_Client_OnObjectSynchronizationDiagnostics", Event_OnNetworkPerformanceObjectSynchronizationDiagnostics);
+		PuckApi.Subscribe("GameStateChanged", OnOfficialNetworkPerformanceGameStateChanged);
+		PuckApi.Subscribe("ApplicationDiagnosticsSampled", OnOfficialNetworkPerformanceApplicationDiagnostics);
+		PuckApi.Subscribe("ClientNetworkDiagnostics", OnOfficialNetworkPerformanceNetworkDiagnostics);
+		PuckApi.Subscribe("ClientObjectSynchronizationDiagnostics", OnOfficialNetworkPerformanceObjectSynchronizationDiagnostics);
 	}
 
 	private static void RemoveNetworkPerformanceEventListeners()
 	{
-		EventManager.RemoveEventListener("Event_Everyone_OnGameStateChanged", Event_OnNetworkPerformanceGameStateChanged);
-		EventManager.RemoveEventListener("Event_OnApplicationDiagnostics", Event_OnNetworkPerformanceApplicationDiagnostics);
-		EventManager.RemoveEventListener("Event_Client_OnNetworkDiagnostics", Event_OnNetworkPerformanceNetworkDiagnostics);
-		EventManager.RemoveEventListener("Event_Client_OnObjectSynchronizationDiagnostics", Event_OnNetworkPerformanceObjectSynchronizationDiagnostics);
+		PuckApi.Unsubscribe("GameStateChanged", OnOfficialNetworkPerformanceGameStateChanged);
+		PuckApi.Unsubscribe("ApplicationDiagnosticsSampled", OnOfficialNetworkPerformanceApplicationDiagnostics);
+		PuckApi.Unsubscribe("ClientNetworkDiagnostics", OnOfficialNetworkPerformanceNetworkDiagnostics);
+		PuckApi.Unsubscribe("ClientObjectSynchronizationDiagnostics", OnOfficialNetworkPerformanceObjectSynchronizationDiagnostics);
 	}
 
 	private static void ResetClientNetworkPerformanceTracking()
@@ -423,11 +456,11 @@ public partial class Stats
 	private static bool IsClientNetworkPerformanceGameActive(out int period)
 	{
 		period = 0;
-		if (ServerFunc.IsDedicatedServer() || !_clientNetworkPerformanceEnabled || string.IsNullOrWhiteSpace(_clientNetworkPerformanceGameReference) || NetworkBehaviourSingleton<GameManager>.Instance == null)
+		if (ServerFunc.IsDedicatedServer() || !_clientNetworkPerformanceEnabled || string.IsNullOrWhiteSpace(_clientNetworkPerformanceGameReference) || CurrentNetworkBehaviourSingleton<GameManager>.Instance == null)
 		{
 			return false;
 		}
-		GameManager gameManager = NetworkBehaviourSingleton<GameManager>.Instance;
+		GameManager gameManager = CurrentNetworkBehaviourSingleton<GameManager>.Instance;
 		if (!IsNetworkPerformanceLivePhase(gameManager.Phase) || gameManager.Period <= 0)
 		{
 			return false;
@@ -493,10 +526,10 @@ public partial class Stats
 		double roundTripTimeMilliseconds = -1.0;
 		try
 		{
-			Player localPlayer = MonoBehaviourSingleton<PlayerManager>.Instance?.GetLocalPlayer();
-			if (localPlayer != null && (bool)localPlayer && localPlayer.Ping != null)
+			Player localPlayer = PuckApi.GetLocalPlayer();
+			if (localPlayer != null && (bool)localPlayer)
 			{
-				roundTripTimeMilliseconds = localPlayer.Ping.Value;
+				roundTripTimeMilliseconds = PuckApi.Ping(localPlayer);
 			}
 		}
 		catch
@@ -626,7 +659,7 @@ public partial class Stats
 		{
 			return;
 		}
-		GameManager gameManager = NetworkBehaviourSingleton<GameManager>.Instance;
+		GameManager gameManager = CurrentNetworkBehaviourSingleton<GameManager>.Instance;
 		if (gameManager == null || !IsNetworkPerformanceLivePhase(gameManager.Phase))
 		{
 			return;
@@ -647,12 +680,12 @@ public partial class Stats
 			{
 				return;
 			}
-			Player player = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerByClientId(clientId);
-			if (player == null || !(bool)player || player.SteamId == null)
+			Player player = PuckApi.GetPlayerByClientId(clientId);
+			if (player == null || !(bool)player)
 			{
 				return;
 			}
-			string steamId = player.SteamId.Value.ToString();
+			string steamId = PuckApi.SteamId(player);
 			if (string.IsNullOrWhiteSpace(steamId) || string.IsNullOrWhiteSpace(_currentGameReferenceId))
 			{
 				return;
@@ -673,7 +706,7 @@ public partial class Stats
 			periodReports[steamId] = new NetworkPerformanceStoredPlayerReport
 			{
 				SteamId = steamId,
-				Name = player.Username?.Value.ToString() ?? steamId,
+				Name = PuckApi.Username(player),
 				Team = player.Team.ToString(),
 				ReportedByClientId = clientId,
 				Report = envelope.Report

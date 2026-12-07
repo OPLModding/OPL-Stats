@@ -434,7 +434,7 @@ public partial class Stats
 
 	private static string GetSafePlayerSteamId(Player player)
 	{
-		return (player != null && (bool)player) ? player.SteamId.Value.ToString() : "";
+		return (player != null && (bool)player) ? PuckApi.SteamId(player) : "";
 	}
 
 	private static Player ResolveShootoutControllerPlayer(FieldInfo fieldInfo)
@@ -466,14 +466,14 @@ public partial class Stats
 		{
 			return null;
 		}
-		IEnumerable<Player> enumerable = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>();
+		IEnumerable<Player> enumerable = PuckApi.GetPlayers();
 		List<Player> list = enumerable.Where((Player p) => p != null && (bool)p).ToList();
-		Player player = list.FirstOrDefault((Player p) => p.Team == team && string.Equals(NormalizeShootoutPlayerName(p.Username.Value.ToString()), text, StringComparison.OrdinalIgnoreCase));
+		Player player = list.FirstOrDefault((Player p) => p.Team == team && string.Equals(NormalizeShootoutPlayerName(PuckApi.Username(p)), text, StringComparison.OrdinalIgnoreCase));
 		if (player != null)
 		{
 			return player;
 		}
-		List<Player> list2 = list.Where((Player p) => string.Equals(NormalizeShootoutPlayerName(p.Username.Value.ToString()), text, StringComparison.OrdinalIgnoreCase)).ToList();
+		List<Player> list2 = list.Where((Player p) => string.Equals(NormalizeShootoutPlayerName(PuckApi.Username(p)), text, StringComparison.OrdinalIgnoreCase)).ToList();
 		return (list2.Count == 1) ? list2[0] : null;
 	}
 
@@ -510,14 +510,14 @@ public partial class Stats
 				Logging.LogError($"Error resolving shootout goalie for {team}: {arg}", ServerConfig);
 			}
 		}
-		IEnumerable<Player> enumerable = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayers() ?? new List<Player>();
+		IEnumerable<Player> enumerable = PuckApi.GetPlayers();
 		return enumerable.FirstOrDefault((Player p) => p != null && (bool)p && p.Team == team && (PlayerFunc.IsGoalie(p) || GetPlayerPosition(p) == "G"));
 	}
 
 	private static string ResolveShootoutGoalieName(PlayerTeam team)
 	{
 		Player player = ResolveShootoutGoaliePlayer(team);
-		return (player != null && (bool)player) ? StripHtmlTags(player.Username.Value.ToString()) : "";
+		return (player != null && (bool)player) ? StripHtmlTags(PuckApi.Username(player)) : "";
 	}
 
 	private static void UpdateShootoutGoalieNames(CurrentGameShootoutBoxscoreState state)
@@ -684,7 +684,7 @@ public partial class Stats
 		int num = currentGameShootoutBoxscoreState.RedAttempts.Count + currentGameShootoutBoxscoreState.BlueAttempts.Count + 1;
 		list.Add(new BoxscoreShootoutAttemptRecord
 		{
-			ShooterName = ((player != null && (bool)player) ? StripHtmlTags(player.Username.Value.ToString()) : NormalizeShootoutPlayerName(text)),
+			ShooterName = ((player != null && (bool)player) ? StripHtmlTags(PuckApi.Username(player)) : NormalizeShootoutPlayerName(text)),
 			ShooterSteamId = GetSafePlayerSteamId(player),
 			GoalieSteamId = GetSafePlayerSteamId(player2),
 			Scored = flag,

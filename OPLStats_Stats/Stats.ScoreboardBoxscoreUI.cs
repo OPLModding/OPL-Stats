@@ -152,29 +152,6 @@ public partial class Stats
 
 	private static bool NeedsScoreboardFullRefresh()
 	{
-		VisualElement scoreboardContainer = GetScoreboardContainer();
-		Dictionary<Player, VisualElement> scoreboardPlayerMap = GetScoreboardPlayerMap();
-		if (scoreboardContainer == null || scoreboardPlayerMap == null)
-		{
-			return false;
-		}
-		VisualElement scoreboardHeaderRoot = GetScoreboardHeaderLabelContainer(scoreboardContainer);
-		if (scoreboardHeaderRoot == null || QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_CELL_NAME) == null || QueryNamedElement<Label>(scoreboardHeaderRoot, SOG_HEADER_LABEL_NAME) == null)
-		{
-			return true;
-		}
-		foreach (KeyValuePair<Player, VisualElement> item in scoreboardPlayerMap)
-		{
-			if (item.Key == null || !item.Key)
-			{
-				continue;
-			}
-			VisualElement scoreboardPlayerRoot = GetScoreboardPlayerRoot(item.Value);
-			if (scoreboardPlayerRoot != null && (QueryNamedElement<VisualElement>(scoreboardPlayerRoot, SOG_CELL_NAME) == null || QueryNamedElement<Label>(scoreboardPlayerRoot, SOG_LABEL) == null))
-			{
-				return true;
-			}
-		}
 		return false;
 	}
 
@@ -217,10 +194,10 @@ public partial class Stats
 			{
 				return;
 			}
-			UIScoreboard uIScoreboard = GetUIScoreboard();
+			CurrentUIScoreboard uIScoreboard = GetUIScoreboard();
 			if (uIScoreboard == null)
 			{
-				Logging.Log($"Scoreboard visible refresh skipped ({reason}): UIScoreboard not available yet.", _clientConfig);
+				Logging.Log($"Scoreboard visible refresh skipped ({reason}): CurrentUIScoreboard not available yet.", _clientConfig);
 				return;
 			}
 			if (forceResetTracking)
@@ -236,17 +213,11 @@ public partial class Stats
 			}
 			else
 			{
-				VisualElement scoreboardHeaderRoot = GetScoreboardHeaderRoot(scoreboardContainer);
-				bool flag = scoreboardHeaderRoot != null && QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_LABEL_NAME) != null;
-				int num = CountLiveScoreboardSogLabels(scoreboardPlayerMap);
-				if (IsClientStatsUiAuthorized() && (!flag || num < scoreboardPlayerMap.Count))
+				if (IsClientStatsUiAuthorized())
 				{
-					ApplyScoreboardEnabledState(enable: true, force: true);
-					scoreboardHeaderRoot = GetScoreboardHeaderRoot(scoreboardContainer);
-					flag = scoreboardHeaderRoot != null && QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_LABEL_NAME) != null;
-					num = CountLiveScoreboardSogLabels(scoreboardPlayerMap);
+					ScoreboardModifications(enable: true);
 				}
-				Logging.Log($"Scoreboard visible refresh applied ({reason}). header={flag}, rows={scoreboardPlayerMap.Count}, sogLabels={num}, serverResponded={_serverHasResponded}.", _clientConfig);
+				Logging.Log($"Scoreboard visible refresh applied ({reason}). rows={scoreboardPlayerMap.Count}, serverResponded={_serverHasResponded}.", _clientConfig);
 				if (scheduleFollowUp)
 				{
 					ScheduleClientScoreboardVisibleRefresh(scoreboardContainer, reason);
@@ -279,7 +250,7 @@ public partial class Stats
 
 	private static void ScheduleClientScoreboardVisibleRefresh(VisualElement scoreboardContainer, string reason)
 	{
-		VisualElement visualElement = scoreboardContainer ?? GetUIScoreboard()?.View ?? MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+		VisualElement visualElement = scoreboardContainer ?? GetUIScoreboard()?.View ?? CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 		if (visualElement == null)
 		{
 			Logging.Log($"Scoreboard follow-up refresh skipped ({reason}): no live visual element to schedule on.", _clientConfig);
@@ -319,7 +290,7 @@ public partial class Stats
 		{
 			return;
 		}
-		string text = player.SteamId.Value.ToString();
+		string text = PuckApi.SteamId(player);
 		if (string.IsNullOrEmpty(text) || !_stars.Values.Contains(text))
 		{
 			return;
@@ -582,6 +553,10 @@ public partial class Stats
 		{
 			return null;
 		}
+		if (QueryNamedElement<Label>(playerVisualElement, "UsernameLabel") != null || QueryNamedElement<VisualElement>(playerVisualElement, "Username") != null)
+		{
+			return playerVisualElement;
+		}
 		VisualElement visualElement = QueryNamedElement<VisualElement>(playerVisualElement, "Player");
 		if (visualElement != null)
 		{
@@ -738,7 +713,7 @@ public partial class Stats
 		{
 			return;
 		}
-		Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance?.GetPlayerBySteamId(playerSteamId);
+		Player playerBySteamId = PuckApi.GetPlayerBySteamId(playerSteamId);
 		if (playerBySteamId == null || !playerBySteamId)
 		{
 			return;
@@ -857,7 +832,7 @@ public partial class Stats
 		}
 		try
 		{
-			string text = player.SteamId.Value.ToString();
+			string text = PuckApi.SteamId(player);
 			if (string.IsNullOrWhiteSpace(text))
 			{
 				return;
@@ -868,7 +843,7 @@ public partial class Stats
 			{
 				foreach (KeyValuePair<Player, VisualElement> item in scoreboardPlayerMap)
 				{
-					if (item.Key != null && item.Key && string.Equals(item.Key.SteamId.Value.ToString(), text, StringComparison.Ordinal))
+					if (item.Key != null && item.Key && string.Equals(PuckApi.SteamId(item.Key), text, StringComparison.Ordinal))
 					{
 						value = item.Value;
 						break;
@@ -914,7 +889,7 @@ public partial class Stats
 		}
 		catch (Exception arg)
 		{
-			Logging.LogError($"Error refreshing scoreboard SOG cell for {player?.Username.Value}: {arg}", _clientConfig);
+			Logging.LogError($"Error refreshing scoreboard SOG cell for {PuckApi.Username(player)}: {arg}", _clientConfig);
 		}
 	}
 
@@ -1187,7 +1162,7 @@ public partial class Stats
 		{
 			foreach (Label item in scoreboardPlayerRoot.Query<Label>().ToList())
 			{
-				if (player != null && item.text != null && item.text.Contains(player.Username.Value.ToString()))
+				if (player != null && item.text != null && item.text.Contains(PuckApi.Username(player)))
 				{
 					return item;
 				}
@@ -1350,9 +1325,9 @@ public partial class Stats
 	{
 		if (IsPlayerGoalie(player))
 		{
-			return _savePerc.TryGetValue(playerSteamId, out var value) ? GetGoalieSavePerc(value.Item1, value.Item2) : GetGoalieSavePerc(0, 0);
+			return GetGoalieSavePerc(PuckApi.Saves(player), PuckApi.Saves(player) + PuckApi.GoalsAgainst(player));
 		}
-		return (_sog.TryGetValue(playerSteamId, out var value2) ? value2 : 0).ToString();
+		return PuckApi.ShotsOnGoal(player).ToString(CultureInfo.InvariantCulture);
 	}
 
 	private static double GetBoxscoreHintDisplaySeconds()
@@ -1366,7 +1341,7 @@ public partial class Stats
 		{
 			return false;
 		}
-		VisualElement rootVisualElement = MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+		VisualElement rootVisualElement = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 		if (rootVisualElement == null)
 		{
 			return false;
@@ -1514,9 +1489,9 @@ public partial class Stats
 		else
 		{
 			bool flag = player.Team == PlayerTeam.Blue || player.Team == PlayerTeam.Red;
-			text = (flag ? player.Goals.Value.ToString(CultureInfo.InvariantCulture) : string.Empty);
-			text2 = (flag ? player.Assists.Value.ToString(CultureInfo.InvariantCulture) : string.Empty);
-			text3 = (flag ? (player.Goals.Value + player.Assists.Value).ToString(CultureInfo.InvariantCulture) : string.Empty);
+			text = (flag ? PuckApi.Goals(player).ToString(CultureInfo.InvariantCulture) : string.Empty);
+			text2 = (flag ? PuckApi.Assists(player).ToString(CultureInfo.InvariantCulture) : string.Empty);
+			text3 = (flag ? (PuckApi.Goals(player) + PuckApi.Assists(player)).ToString(CultureInfo.InvariantCulture) : string.Empty);
 		}
 		SetScoreboardPlayerStatLabelText(playerRoot, "GoalsLabel", text);
 		SetScoreboardPlayerStatLabelText(playerRoot, "AssistsLabel", text2);
@@ -1617,173 +1592,31 @@ public partial class Stats
 	private static void ScoreboardModifications(bool enable)
 	{
 		_scoreboardUiEnabled = enable;
-		if (GetUIScoreboard() == null)
+		if (!enable)
 		{
+			foreach (string playerSteamId in new List<string>(_playerTooltips.Keys))
+			{
+				RemovePlayerTooltip(playerSteamId);
+			}
+			RemoveTeamTooltips();
 			return;
 		}
 		VisualElement scoreboardContainer = GetScoreboardContainer();
-		Dictionary<Player, VisualElement> scoreboardPlayerMap = GetScoreboardPlayerMap();
-		if (scoreboardContainer == null || scoreboardPlayerMap == null)
+		if (scoreboardContainer == null)
 		{
 			return;
 		}
-		VisualElement scoreboardHeaderRoot = GetScoreboardHeaderLabelContainer(scoreboardContainer);
-		if (enable)
+		foreach (KeyValuePair<Player, VisualElement> item in GetScoreboardPlayerMap())
 		{
-			if (_hasUpdatedUIScoreboard.Contains("header") && scoreboardHeaderRoot != null && QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_CELL_NAME) == null)
+			string steamId = PuckApi.SteamId(item.Key);
+			VisualElement playerRoot = GetScoreboardPlayerRoot(item.Value);
+			Label usernameLabel = GetScoreboardUsernameLabel(item.Value, item.Key);
+			if (!string.IsNullOrWhiteSpace(steamId) && playerRoot != null && usernameLabel != null)
 			{
-				_hasUpdatedUIScoreboard.Remove("header");
-				RemoveTeamTooltips();
-				Logging.Log("Scoreboard header was marked updated but live SOG header cell was missing. Rebuilding header using cloned Goals-column sizing.", _clientConfig);
-			}
-		if (!_hasUpdatedUIScoreboard.Contains("header") && scoreboardHeaderRoot != null)
-		{
-				QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_CELL_NAME)?.RemoveFromHierarchy();
-				(VisualElement, Label) valueTuple = CreateScoreboardStatCell(SOG_HEADER_CELL_NAME, SOG_HEADER_LABEL_NAME, "S/SV%");
-				VisualElement scoreboardHeaderStatSlot = GetScoreboardHeaderStatSlot(scoreboardHeaderRoot, "Ping", "PingLabel") ?? GetScoreboardHeaderStatSlot(scoreboardHeaderRoot, "Goals", "GoalsLabel");
-				if (scoreboardHeaderStatSlot != null)
-				{
-					scoreboardHeaderRoot.Insert(Mathf.Max(0, scoreboardHeaderRoot.IndexOf(scoreboardHeaderStatSlot)), valueTuple.Item1);
-				}
-				else
-				{
-					scoreboardHeaderRoot.Add(valueTuple.Item1);
-				}
-				ApplyScoreboardSogHeaderLayout(scoreboardHeaderRoot, valueTuple.Item1, valueTuple.Item2);
-				RegisterScoreboardLayoutReapplyCallback(valueTuple.Item1, delegate
-				{
-					ApplyScoreboardSogHeaderLayout(scoreboardHeaderRoot, valueTuple.Item1, valueTuple.Item2);
-				});
-				RegisterScoreboardLayoutReapplyCallback(GetScoreboardHeaderStatSlot(scoreboardHeaderRoot, "Goals", "GoalsLabel"), delegate
-				{
-					ApplyScoreboardSogHeaderLayout(scoreboardHeaderRoot, valueTuple.Item1, valueTuple.Item2);
-				});
-			Logging.Log($"Applied cloned-width scoreboard header positioning. headerContainer={scoreboardHeaderRoot.name ?? "<unnamed>"}, childCount={scoreboardHeaderRoot.childCount}.", _clientConfig);
-			_hasUpdatedUIScoreboard.Add("header");
-		}
-		else if (scoreboardHeaderRoot != null)
-		{
-			VisualElement visualElement2 = QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_CELL_NAME);
-			Label headerLabel = QueryNamedElement<Label>(scoreboardHeaderRoot, SOG_HEADER_LABEL_NAME);
-			if (visualElement2 != null && headerLabel != null)
-			{
-				ApplyScoreboardSogHeaderLayout(scoreboardHeaderRoot, visualElement2, headerLabel);
+				TrySetupScoreboardTooltip(steamId, item.Key, playerRoot, usernameLabel, null);
 			}
 		}
-		if (scoreboardHeaderRoot != null)
-		{
-			SetupTeamTooltips(scoreboardContainer);
-			}
-		}
-		else if (_hasUpdatedUIScoreboard.Contains("header") && scoreboardHeaderRoot != null)
-		{
-			QueryNamedElement<VisualElement>(scoreboardHeaderRoot, SOG_HEADER_CELL_NAME)?.RemoveFromHierarchy();
-		}
-		foreach (KeyValuePair<Player, VisualElement> item in scoreboardPlayerMap)
-		{
-			string text = item.Key.SteamId.Value.ToString();
-			if (string.IsNullOrEmpty(text))
-			{
-				continue;
-			}
-			VisualElement scoreboardPlayerRoot = GetScoreboardPlayerRoot(item.Value);
-			if (scoreboardPlayerRoot == null)
-			{
-				continue;
-			}
-			VisualElement visualElement = QueryNamedElement<VisualElement>(scoreboardPlayerRoot, SOG_CELL_NAME);
-			Label label = QueryNamedElement<Label>(scoreboardPlayerRoot, SOG_LABEL);
-			if (!enable)
-			{
-				if (visualElement != null)
-				{
-					visualElement.RemoveFromHierarchy();
-				}
-				_sogLabels.Remove(text);
-				_scoreboardRowHovered.Remove(text);
-				_hasUpdatedUIScoreboard.Remove(text);
-				RemovePlayerTooltip(text);
-				continue;
-			}
-			EnsureScoreboardPlayerStatsExist(text);
-			bool flag = _hasUpdatedUIScoreboard.Contains(text);
-			if (flag && (visualElement == null || label == null))
-			{
-				_hasUpdatedUIScoreboard.Remove(text);
-				_sogLabels.Remove(text);
-				_scoreboardRowHovered.Remove(text);
-				RemovePlayerTooltip(text);
-				flag = false;
-				Logging.Log($"Scoreboard row for {item.Key.Username.Value} ({text}) was marked updated but live SOG cell was missing. Rebuilding row.", _clientConfig);
-			}
-			if (!flag)
-			{
-				if (visualElement != null)
-				{
-					visualElement.RemoveFromHierarchy();
-				}
-				(VisualElement, Label) valueTuple2 = CreateScoreboardStatCell(SOG_CELL_NAME, SOG_LABEL, GetScoreboardDisplayText(text, item.Key));
-				VisualElement scoreboardPlayerStatSlot = GetScoreboardPlayerStatSlot(scoreboardPlayerRoot, "Ping", "PingLabel") ?? GetScoreboardPlayerStatSlot(scoreboardPlayerRoot, "Goals", "GoalsLabel");
-				if (scoreboardPlayerStatSlot != null)
-				{
-					scoreboardPlayerRoot.Insert(Mathf.Max(0, scoreboardPlayerRoot.IndexOf(scoreboardPlayerStatSlot)), valueTuple2.Item1);
-				}
-				else
-				{
-					scoreboardPlayerRoot.Add(valueTuple2.Item1);
-				}
-				ApplyScoreboardSogRowLayout(scoreboardPlayerRoot, valueTuple2.Item1, valueTuple2.Item2, text);
-				RegisterScoreboardLayoutReapplyCallback(valueTuple2.Item1, delegate
-				{
-					ApplyScoreboardSogRowLayout(scoreboardPlayerRoot, valueTuple2.Item1, valueTuple2.Item2, text);
-				});
-				RegisterScoreboardLayoutReapplyCallback(GetScoreboardPlayerStatSlot(scoreboardPlayerRoot, "Goals", "GoalsLabel"), delegate
-				{
-					ApplyScoreboardSogRowLayout(scoreboardPlayerRoot, valueTuple2.Item1, valueTuple2.Item2, text);
-				});
-				RegisterScoreboardRowVisibilityCallbacks(scoreboardPlayerRoot, valueTuple2.Item1, valueTuple2.Item2, text, item.Key);
-				_sogLabels.AddOrUpdate(text, valueTuple2.Item2);
-				_hasUpdatedUIScoreboard.Add(text);
-				Label scoreboardUsernameLabel = GetScoreboardUsernameLabel(item.Value, item.Key);
-				TrySetupScoreboardTooltip(text, item.Key, scoreboardPlayerRoot, scoreboardUsernameLabel, valueTuple2.Item2);
-				ApplyScoreboardScoringLabels(scoreboardPlayerRoot, text, item.Key);
-				continue;
-		}
-		_sogLabels.AddOrUpdate(text, label);
-		label.text = GetScoreboardDisplayText(text, item.Key);
-		ApplyScoreboardSogRowLayout(scoreboardPlayerRoot, visualElement, label, text);
-		ApplyScoreboardScoringLabels(scoreboardPlayerRoot, text, item.Key);
-		RegisterScoreboardRowVisibilityCallbacks(scoreboardPlayerRoot, visualElement, label, text, item.Key);
-		bool flag2 = IsPlayerGoalie(item.Key);
-			if (_playerTooltipIsGoalie.TryGetValue(text, out var value) && value != flag2)
-			{
-				RemovePlayerTooltip(text);
-			}
-			if (!_playerTooltips.ContainsKey(text))
-			{
-				Label scoreboardUsernameLabel2 = GetScoreboardUsernameLabel(item.Value, item.Key);
-				TrySetupScoreboardTooltip(text, item.Key, scoreboardPlayerRoot, scoreboardUsernameLabel2, label);
-			}
-		}
-		if (enable)
-		{
-			ReorderScoreboardPlayers(scoreboardContainer);
-			return;
-		}
-		_sog.Clear();
-		_savePerc.Clear();
-		_sogLabels.Clear();
-		_scoreboardRowHovered.Clear();
-		_scoreboardSogFollowUpScheduledAt.Clear();
-		ResetTooltipPerformanceState();
-		_playerTooltips.Clear();
-		_playerTooltipNameLabels.Clear();
-		_playerTooltipContainers.Clear();
-		_playerTooltipIsGoalie.Clear();
-		_playerTooltipLabels.Clear();
-		_hasUpdatedUIScoreboard.Clear();
-		_tooltipMoveTimes.Clear();
-		RemoveTeamTooltips();
+		SetupTeamTooltips(scoreboardContainer);
 	}
 
 	private static bool IsPlayerGoalie(Player player)
@@ -1991,7 +1824,7 @@ public partial class Stats
 		ApplyPlayerTooltipFontSizes(tooltip, playerSteamId, defaultFontSize);
 		try
 		{
-			VisualElement rootVisualElement = MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+			VisualElement rootVisualElement = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 			if (rootVisualElement != null)
 			{
 				rootVisualElement.Add(tooltip);
@@ -2038,15 +1871,6 @@ public partial class Stats
 								tooltip = value5;
 							}
 						}
-					}
-					RefreshScoreboardSogCellForPlayer(player, scheduleFollowUp: true);
-					VisualElement scoreboardHeaderLabelContainer = GetScoreboardHeaderLabelContainer(GetScoreboardContainer());
-					VisualElement visualElement4 = QueryNamedElement<VisualElement>(scoreboardHeaderLabelContainer, SOG_HEADER_CELL_NAME);
-					Label label16 = QueryNamedElement<Label>(scoreboardHeaderLabelContainer, SOG_HEADER_LABEL_NAME);
-					if (scoreboardHeaderLabelContainer != null && visualElement4 != null && label16 != null)
-					{
-						label16.text = "S/SV%";
-						ApplyScoreboardSogHeaderLayout(scoreboardHeaderLabelContainer, visualElement4, label16);
 					}
 					UpdateTooltipStats(tooltip, playerSteamId, player);
 					ApplyPlayerTooltipFontSizes(tooltip, playerSteamId, 20f);
@@ -2275,12 +2099,8 @@ public partial class Stats
 			Label label = orCreatePlayerTooltipLabels?.SavePercent;
 			if (label != null)
 			{
-				int num = 0;
-				int num2 = 0;
-				if (_savePerc.TryGetValue(playerSteamId, out (int, int) value))
-				{
-					(num, num2) = value;
-				}
+				int num = PuckApi.Saves(player);
+				int num2 = num + PuckApi.GoalsAgainst(player);
 				double num3 = ((num2 > 0) ? ((double)num / (double)num2 * 100.0) : 0.0);
 				label.text = $"SV%: {num}/{num2} ({num3:F1}%)";
 			}
@@ -2293,11 +2113,7 @@ public partial class Stats
 			Label label3 = orCreatePlayerTooltipLabels?.GoalsSavedAboveExpected;
 			if (label3 != null)
 			{
-				int num4 = 0;
-				if (_savePerc.TryGetValue(playerSteamId, out (int Saves, int Shots) value4))
-				{
-					num4 = Math.Max(0, value4.Shots - value4.Saves);
-				}
+				int num4 = PuckApi.GoalsAgainst(player);
 				double num5 = value2 - (double)num4;
 				label3.text = $"GSAx: {num5:+0.00;-0.00;0.00}";
 			}
@@ -2435,10 +2251,10 @@ public partial class Stats
 		PlayerTeam playerTeam = PlayerTeam.None;
 		try
 		{
-			if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null)
 			{
-				int blueScore = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore;
-				int redScore = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore;
+				int blueScore = CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore;
+				int redScore = CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore;
 				if (blueScore > redScore)
 				{
 					playerTeam = PlayerTeam.Blue;
@@ -2507,8 +2323,8 @@ public partial class Stats
 				num += (double)value2 * 2.5;
 			}
 			num += 175.0 * num6;
-			num += (double)player.Goals.Value * 175.0;
-			num += (double)player.Assists.Value * 30.0;
+			num += (double)PuckApi.Goals(player) * 175.0;
+			num += (double)PuckApi.Assists(player) * 30.0;
 		}
 		else
 		{
@@ -2525,8 +2341,8 @@ public partial class Stats
 				num += (double)value5 * 5.0;
 			}
 			num += 70.0 * num6;
-			num += (double)player.Goals.Value * 70.0;
-			num += (double)player.Assists.Value * 30.0;
+			num += (double)PuckApi.Goals(player) * 70.0;
+			num += (double)PuckApi.Assists(player) * 30.0;
 		}
 		if (_hits.TryGetValue(playerSteamId, out var value6))
 		{
@@ -2548,7 +2364,7 @@ public partial class Stats
 		{
 			num += (double)value10 * 1.0;
 		}
-		if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Intermission)
+		if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CurrentNetworkBehaviourSingleton<GameManager>.Instance.Phase == GamePhase.Intermission)
 		{
 			num *= num7;
 		}
@@ -2641,10 +2457,10 @@ public partial class Stats
 		int num3 = 0;
 		try
 		{
-			if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null)
 			{
-				num2 = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore;
-				num3 = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore;
+				num2 = CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore;
+				num3 = CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore;
 			}
 		}
 		catch
@@ -2653,159 +2469,15 @@ public partial class Stats
 		return $"P{Math.Max(1, currentPeriod)} â€¢ {arg} â€¢ Red {num2} - Blue {num3}";
 	}
 
-	private static bool TryGetUiManagerViews(UIManager instance, out List<UIView> views)
-	{
-		views = null;
-		return instance != null && SystemFunc.TryGetPrivateField(typeof(UIManager), instance, "views", out views) && views != null;
-	}
-
-	private static Action<UIView> CreateUiManagerViewCallback(UIManager instance, string methodName)
-	{
-		if (instance == null || string.IsNullOrEmpty(methodName))
-		{
-			return null;
-		}
-		try
-		{
-			MethodInfo method = typeof(UIManager).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic);
-			if (method == null)
-			{
-				return null;
-			}
-			return (Action<UIView>)Delegate.CreateDelegate(typeof(Action<UIView>), instance, method);
-		}
-		catch (Exception arg)
-		{
-			Logging.LogError($"Error creating UIManager callback {methodName}: {arg}", _clientConfig);
-			return null;
-		}
-	}
-
-	private static void RefreshUiManagerViewState(UIManager instance)
-	{
-		if (instance == null)
-		{
-			return;
-		}
-		try
-		{
-			typeof(UIManager).GetMethod("CheckMouseRequirement", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(instance, null);
-			typeof(UIManager).GetMethod("CheckInteraction", BindingFlags.Instance | BindingFlags.NonPublic)?.Invoke(instance, null);
-		}
-		catch (Exception arg)
-		{
-			Logging.LogError($"Error refreshing UIManager boxscore state: {arg}", _clientConfig);
-		}
-	}
-
-	private static void RegisterBoxscoreOverlayView(UIManager instance)
-	{
-		if (instance == null || _boxscoreOverlayView == null)
-		{
-			return;
-		}
-		if (!ReferenceEquals(_boxscoreRegisteredUiManager, instance))
-		{
-			UnregisterBoxscoreOverlayView();
-		}
-		if (!TryGetUiManagerViews(instance, out List<UIView> views))
-		{
-			return;
-		}
-		if (!views.Contains(_boxscoreOverlayView))
-		{
-			views.Add(_boxscoreOverlayView);
-		}
-		_boxscoreRegisteredUiManager = instance;
-		if (_boxscoreOverlayVisibilityHandler == null)
-		{
-			_boxscoreOverlayVisibilityHandler = CreateUiManagerViewCallback(instance, "OnViewVisibilityChanged");
-		}
-		if (_boxscoreOverlayFocusHandler == null)
-		{
-			_boxscoreOverlayFocusHandler = CreateUiManagerViewCallback(instance, "OnViewFocusChanged");
-		}
-		if (_boxscoreOverlayVisibilityHandler != null)
-		{
-			_boxscoreOverlayView.OnVisibility = (Action<UIView>)Delegate.Remove(_boxscoreOverlayView.OnVisibility, _boxscoreOverlayVisibilityHandler);
-			_boxscoreOverlayView.OnVisibility = (Action<UIView>)Delegate.Combine(_boxscoreOverlayView.OnVisibility, _boxscoreOverlayVisibilityHandler);
-		}
-		if (_boxscoreOverlayFocusHandler != null)
-		{
-			_boxscoreOverlayView.OnFocus = (Action<UIView>)Delegate.Remove(_boxscoreOverlayView.OnFocus, _boxscoreOverlayFocusHandler);
-			_boxscoreOverlayView.OnFocus = (Action<UIView>)Delegate.Combine(_boxscoreOverlayView.OnFocus, _boxscoreOverlayFocusHandler);
-		}
-	}
-
-	private static void UnregisterBoxscoreOverlayView()
-	{
-		try
-		{
-			BoxscoreOverlayView boxscoreOverlayView = _boxscoreOverlayView;
-			if (boxscoreOverlayView != null)
-			{
-				if (_boxscoreOverlayVisibilityHandler != null)
-				{
-					boxscoreOverlayView.OnVisibility = (Action<UIView>)Delegate.Remove(boxscoreOverlayView.OnVisibility, _boxscoreOverlayVisibilityHandler);
-				}
-				if (_boxscoreOverlayFocusHandler != null)
-				{
-					boxscoreOverlayView.OnFocus = (Action<UIView>)Delegate.Remove(boxscoreOverlayView.OnFocus, _boxscoreOverlayFocusHandler);
-				}
-			}
-			if (_boxscoreRegisteredUiManager != null && boxscoreOverlayView != null && TryGetUiManagerViews(_boxscoreRegisteredUiManager, out List<UIView> views))
-			{
-				views.Remove(boxscoreOverlayView);
-			}
-		}
-		catch (Exception arg)
-		{
-			Logging.LogError($"Error unregistering boxscore overlay view: {arg}", _clientConfig);
-		}
-		finally
-		{
-			_boxscoreRegisteredUiManager = null;
-			_boxscoreOverlayVisibilityHandler = null;
-			_boxscoreOverlayFocusHandler = null;
-		}
-	}
-
 	private static void EnsureBoxscoreOverlayView()
 	{
-		UIManager instance = MonoBehaviourSingleton<UIManager>.Instance;
-		if (instance == null)
-		{
-			return;
-		}
-		if (_boxscoreOverlayView == null)
-		{
-			_boxscoreOverlayView = instance.gameObject.GetComponent<BoxscoreOverlayView>();
-			if (_boxscoreOverlayView == null)
-			{
-				_boxscoreOverlayView = instance.gameObject.AddComponent<BoxscoreOverlayView>();
-			}
-		}
-		_boxscoreOverlayView.View = _boxscoreOverlay;
-		_boxscoreOverlayView.RootVisualElement = instance.RootVisualElement;
-		_boxscoreOverlayView.VisibilityRequiresMouse = true;
-		_boxscoreOverlayView.VisibilityIsInteractive = true;
-		_boxscoreOverlayView.FocusRequiresMouse = true;
-		_boxscoreOverlayView.FocusIsInteractive = true;
-		RegisterBoxscoreOverlayView(instance);
-		bool flag = _boxscoreVisible && _boxscoreOverlay != null && _boxscoreOverlay.style.display == DisplayStyle.Flex;
-		_boxscoreOverlayView.IsVisible = flag;
-		if (!flag)
-		{
-			_boxscoreOverlayView.IsFocused = false;
-		}
-		RefreshUiManagerViewState(instance);
 	}
 
 	private static void GetBoxscoreViewportSize(out float viewportWidth, out float viewportHeight)
 	{
 		viewportWidth = 0f;
 		viewportHeight = 0f;
-		VisualElement rootVisualElement = MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+		VisualElement rootVisualElement = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 		if (rootVisualElement != null)
 		{
 			viewportWidth = Mathf.Max(rootVisualElement.resolvedStyle.width, rootVisualElement.layout.width);
@@ -2941,7 +2613,7 @@ public partial class Stats
 
 	private static void EnsureBoxscorePanelUI()
 	{
-		UIManager instance = MonoBehaviourSingleton<UIManager>.Instance;
+		CurrentUIManager instance = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance;
 		if (instance == null || instance.RootVisualElement == null)
 		{
 			return;
@@ -3179,16 +2851,9 @@ public partial class Stats
 			ApplyBoxscorePanelSizeFromConfig();
 			_boxscoreOverlay.style.display = DisplayStyle.Flex;
 			UpdateBoxscoreHintPromptState();
-			EnsureBoxscoreOverlayView();
-			if (_boxscoreOverlayView != null)
-			{
-				_boxscoreOverlayView.IsVisible = true;
-				_boxscoreOverlayView.IsFocused = true;
-			}
 			_boxscoreSummaryLabel.text = BuildBoxscoreSummary();
 			RefreshBoxscoreTabButtonVisibility(refreshVisiblePanel: false);
 			UpdateBoxscoreTabButtonStyles();
-			RefreshUiManagerViewState(MonoBehaviourSingleton<UIManager>.Instance);
 			RequestBoxscoreSnapshot(_boxscoreActiveTab);
 		}
 		catch (Exception arg)
@@ -3214,12 +2879,6 @@ public partial class Stats
 				_boxscoreOverlay.style.display = DisplayStyle.None;
 			}
 			EndBoxscoreResize(saveSize: false);
-			if (_boxscoreOverlayView != null)
-			{
-				_boxscoreOverlayView.IsFocused = false;
-				_boxscoreOverlayView.IsVisible = false;
-			}
-			RefreshUiManagerViewState(MonoBehaviourSingleton<UIManager>.Instance);
 			UpdateBoxscoreHintPromptState();
 		}
 		catch (Exception arg)
@@ -3232,7 +2891,7 @@ public partial class Stats
 	{
 		try
 		{
-			UIManager instance = MonoBehaviourSingleton<UIManager>.Instance;
+			CurrentUIManager instance = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance;
 			_boxscoreRequestSequence++;
 			ClearBoxscorePlayerDetailState();
 			_boxscoreVisible = false;
@@ -3251,19 +2910,6 @@ public partial class Stats
 			_renderedBoxscoreTab = null;
 			_renderedBoxscoreFirstChild = null;
 			_boxscoreTabButtons.Clear();
-			if (_boxscoreOverlayView != null)
-			{
-				_boxscoreOverlayView.IsFocused = false;
-				_boxscoreOverlayView.IsVisible = false;
-			}
-			RefreshUiManagerViewState(instance);
-			UnregisterBoxscoreOverlayView();
-			RefreshUiManagerViewState(instance);
-			if (_boxscoreOverlayView != null)
-			{
-				UnityEngine.Object.Destroy(_boxscoreOverlayView);
-				_boxscoreOverlayView = null;
-			}
 		}
 		catch (Exception arg)
 		{
@@ -3332,7 +2978,7 @@ public partial class Stats
 			}
 			return;
 		}
-		VisualElement visualElement = _boxscoreOverlay ?? _boxscoreContentRoot ?? MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+		VisualElement visualElement = _boxscoreOverlay ?? _boxscoreContentRoot ?? CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 		if (visualElement == null)
 		{
 			SetBoxscoreLoadingState("Boxscore unavailable: UI not ready.");
@@ -4366,7 +4012,7 @@ public partial class Stats
 			Rect layout = tooltip.layout;
 			VisualElement scoreboardContainer = GetScoreboardContainer();
 			Rect worldBound3 = scoreboardContainer?.worldBound ?? default(Rect);
-			VisualElement rootVisualElement = MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+			VisualElement rootVisualElement = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 			Rect worldBound4 = ((rootVisualElement != null && rootVisualElement.worldBound.width > 0f) ? rootVisualElement.worldBound : worldBound2);
 			if (worldBound.width > 0f && worldBound.height > 0f)
 			{

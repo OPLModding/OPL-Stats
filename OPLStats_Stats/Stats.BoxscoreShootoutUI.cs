@@ -115,7 +115,7 @@ public partial class Stats
 		{
 			return;
 		}
-		VisualElement visualElement = _boxscoreOverlay ?? _boxscoreContentRoot ?? MonoBehaviourSingleton<UIManager>.Instance?.RootVisualElement;
+		VisualElement visualElement = _boxscoreOverlay ?? _boxscoreContentRoot ?? CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 		if (visualElement == null)
 		{
 			return;

@@ -29,7 +29,7 @@ public partial class Stats
 			if (_sogLabels.TryGetValue(item, out var value))
 			{
 				value.text = "0";
-				Player playerBySteamId = MonoBehaviourSingleton<PlayerManager>.Instance.GetPlayerBySteamId(item);
+				Player playerBySteamId = PuckApi.GetPlayerBySteamId(item);
 				if (playerBySteamId != null && (bool)playerBySteamId && PlayerFunc.IsGoalie(playerBySteamId))
 				{
 					value.text = "0.000";

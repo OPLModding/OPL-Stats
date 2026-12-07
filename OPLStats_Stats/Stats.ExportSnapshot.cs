@@ -102,7 +102,7 @@ public partial class Stats
 	{
 		try
 		{
-			if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.IsOvertime)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null && CurrentNetworkBehaviourSingleton<GameManager>.Instance.IsOvertime)
 			{
 				return true;
 			}
@@ -131,10 +131,10 @@ public partial class Stats
 		}
 		try
 		{
-			if (NetworkBehaviourSingleton<GameManager>.Instance != null && NetworkBehaviourSingleton<GameManager>.Instance.GameState != null)
+			if (CurrentNetworkBehaviourSingleton<GameManager>.Instance != null)
 			{
-				redScore = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.RedScore;
-				blueScore = NetworkBehaviourSingleton<GameManager>.Instance.GameState.Value.BlueScore;
+				redScore = CurrentNetworkBehaviourSingleton<GameManager>.Instance.RedScore;
+				blueScore = CurrentNetworkBehaviourSingleton<GameManager>.Instance.BlueScore;
 				if (redScore > 0 || blueScore > 0)
 				{
 					return;

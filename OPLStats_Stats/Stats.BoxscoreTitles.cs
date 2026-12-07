@@ -136,9 +136,9 @@ public partial class Stats
 		string text = "";
 		try
 		{
-			if (NetworkBehaviourSingleton<ServerManager>.Instance != null)
+			if (CurrentNetworkBehaviourSingleton<ServerManager>.Instance != null)
 			{
-				text = NetworkBehaviourSingleton<ServerManager>.Instance.Server.Value.Name.ToString();
+				text = PuckApi.GetServerName(CurrentNetworkBehaviourSingleton<ServerManager>.Instance);
 			}
 		}
 		catch
@@ -148,7 +148,7 @@ public partial class Stats
 		{
 			try
 			{
-				text = NetworkBehaviourSingleton<ServerManager>.Instance?.ServerConfig?.name ?? "";
+				text = CurrentNetworkBehaviourSingleton<ServerManager>.Instance?.ServerConfig?.name ?? "";
 			}
 			catch
 			{
@@ -228,7 +228,7 @@ public partial class Stats
 
 	private static string BuildLiveBoxscoreSummary()
 	{
-		GameManager instance = NetworkBehaviourSingleton<GameManager>.Instance;
+		GameManager instance = CurrentNetworkBehaviourSingleton<GameManager>.Instance;
 		GamePhase phase = instance?.Phase ?? GamePhase.None;
 		if (phase == GamePhase.Warmup)
 		{
@@ -248,7 +248,7 @@ public partial class Stats
 		bool flag = false;
 		try
 		{
-			flag = instance != null && instance.GameState != null && instance.GameState.Value.IsOvertime;
+			flag = instance != null && instance.IsOvertime;
 		}
 		catch
 		{
@@ -308,7 +308,7 @@ public partial class Stats
 			{
 				return;
 			}
-			GamePhase? nullable = NetworkBehaviourSingleton<GameManager>.Instance?.Phase;
+			GamePhase? nullable = CurrentNetworkBehaviourSingleton<GameManager>.Instance?.Phase;
 			if (!nullable.HasValue || (nullable != GamePhase.Play && nullable != GamePhase.FaceOff && nullable != GamePhase.Intermission && nullable != GamePhase.Replay))
 			{
 				return;
