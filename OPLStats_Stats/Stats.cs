@@ -21,6 +21,73 @@ namespace OPLStats_Stats;
 
 public partial class Stats : IPuckPlugin
 {
+	private const string SHOOTOUT_CONTROLLER_TYPE_NAME = "PoncePuck.Shootout.ShootoutController";
+
+	private static bool _shootoutEventsConnected;
+
+	private static float _nextShootoutEventSubscriptionAttempt;
+
+	private static bool _shootoutEventConnectionAttemptLogged;
+
+	private static void SubscribeShootoutEvents()
+	{
+		if (!ServerFunc.IsDedicatedServer() || _shootoutEventsConnected || Time.unscaledTime < _nextShootoutEventSubscriptionAttempt)
+		{
+			return;
+		}
+		_nextShootoutEventSubscriptionAttempt = Time.unscaledTime + 5f;
+		bool flag = PuckApi.SubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutBegin", OnExternalShootoutBegin);
+		bool flag2 = PuckApi.SubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutCurrentShooter", OnExternalShootoutCurrentShooter);
+		bool flag3 = PuckApi.SubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutAttemptResult", OnExternalShootoutAttemptResult);
+		bool flag4 = PuckApi.SubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutWin", OnExternalShootoutWin);
+		_shootoutEventsConnected = flag && flag2 && flag3 && flag4;
+		if (_shootoutEventsConnected)
+		{
+			_shootoutEventConnectionAttemptLogged = false;
+			Logging.Log("Connected to PoncePuck B1572 shootout telemetry.", ServerConfig, bypassConfig: true);
+		}
+		else if (!_shootoutEventConnectionAttemptLogged)
+		{
+			_shootoutEventConnectionAttemptLogged = true;
+			Logging.Log("Shootout telemetry is not available yet; DomaStats will retry the B1572 shootout connection.", ServerConfig, bypassConfig: true);
+		}
+	}
+
+	private static void UnsubscribeShootoutEvents()
+	{
+		PuckApi.UnsubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutBegin", OnExternalShootoutBegin);
+		PuckApi.UnsubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutCurrentShooter", OnExternalShootoutCurrentShooter);
+		PuckApi.UnsubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutAttemptResult", OnExternalShootoutAttemptResult);
+		PuckApi.UnsubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutWin", OnExternalShootoutWin);
+		_shootoutEventsConnected = false;
+		_nextShootoutEventSubscriptionAttempt = 0f;
+	}
+
+	private static Dictionary<string, object> NormalizeExternalShootoutPayload(object message)
+	{
+		return message as Dictionary<string, object> ?? new Dictionary<string, object>();
+	}
+
+	private static void OnExternalShootoutBegin(object message)
+	{
+		Event_OnShootoutBegin(NormalizeExternalShootoutPayload(message));
+	}
+
+	private static void OnExternalShootoutCurrentShooter(object message)
+	{
+		Event_OnShootoutCurrentShooter(NormalizeExternalShootoutPayload(message));
+	}
+
+	private static void OnExternalShootoutAttemptResult(object message)
+	{
+		Event_OnShootoutAttemptResult(NormalizeExternalShootoutPayload(message));
+	}
+
+	private static void OnExternalShootoutWin(object message)
+	{
+		Event_OnShootoutWin(NormalizeExternalShootoutPayload(message));
+	}
+
 	public class PuckManager_Server_SpawnPuck_Patch
 	{
 		internal static void AttachToSpawnedPuck(Puck puck, bool isReplay)
@@ -432,6 +499,7 @@ public partial class Stats : IPuckPlugin
 				{
 					return;
 				}
+				SubscribeShootoutEvents();
 				Server_RegisterNamedMessageHandler();
 				DateTime utcNow = DateTime.UtcNow;
 				TryExportLiveGameStats();
@@ -3417,6 +3485,7 @@ private static bool _askForKick = false;
 				PuckApi.Subscribe("VoteEnded", OnOfficialVoteEnded);
 				PuckApi.Subscribe("GoalScored", OnOfficialGoalScored);
 				PuckApi.Subscribe("PuckSpawned", OnOfficialPuckSpawned);
+				SubscribeShootoutEvents();
 			}
 			else
 			{
@@ -3463,6 +3532,7 @@ private static bool _askForKick = false;
 				PuckApi.Unsubscribe("VoteEnded", OnOfficialVoteEnded);
 				PuckApi.Unsubscribe("GoalScored", OnOfficialGoalScored);
 				PuckApi.Unsubscribe("PuckSpawned", OnOfficialPuckSpawned);
+				UnsubscribeShootoutEvents();
 				ClearCurrentGameShootoutBoxscoreState();
 				NetworkManager.Singleton?.CustomMessagingManager?.UnregisterNamedMessageHandler("oomtm450_stats_client");
 			}

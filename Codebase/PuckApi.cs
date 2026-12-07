@@ -34,8 +34,17 @@ internal static class PuckApi
         internal Delegate Delegate;
     }
 
+    private sealed class ExternalEventSubscription
+    {
+        internal EventInfo Event;
+        internal Action<object> Handler;
+        internal Delegate Delegate;
+    }
+
     private static readonly object EventSubscriptionLock = new object();
     private static readonly List<EventSubscription> EventSubscriptions = new List<EventSubscription>();
+    private static readonly object ExternalEventSubscriptionLock = new object();
+    private static readonly List<ExternalEventSubscription> ExternalEventSubscriptions = new List<ExternalEventSubscription>();
     private static readonly Type PlayerRegistryType = typeof(Player).Assembly.GetType("PlayerRegistry");
     private static readonly Type PuckRegistryType = typeof(Puck).Assembly.GetType("PuckRegistry");
     private static readonly Type MatchStatisticsRegistryType = typeof(Player).Assembly.GetType("MatchStatisticsRegistry");
@@ -306,6 +315,111 @@ internal static class PuckApi
         }
     }
 
+    internal static bool SubscribeExternalEvent(string typeName, string eventName, Action<object> handler)
+    {
+        if (string.IsNullOrWhiteSpace(typeName) || string.IsNullOrWhiteSpace(eventName) || handler == null)
+        {
+            return false;
+        }
+        Type declaringType = FindLoadedType(typeName);
+        if (declaringType == null)
+        {
+            return false;
+        }
+        EventInfo eventInfo;
+        try
+        {
+            eventInfo = declaringType.GetEvent(eventName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        }
+        catch
+        {
+            return false;
+        }
+        if (eventInfo == null || eventInfo.EventHandlerType == null || eventInfo.GetAddMethod(nonPublic: true) == null)
+        {
+            return false;
+        }
+        lock (ExternalEventSubscriptionLock)
+        {
+            if (ExternalEventSubscriptions.Any(subscription => subscription.Event == eventInfo && subscription.Handler == handler))
+            {
+                return true;
+            }
+        }
+        try
+        {
+            Delegate eventDelegate = CreateExternalEventDelegateMethod(eventInfo.EventHandlerType, handler);
+            if (eventDelegate == null)
+            {
+                return false;
+            }
+            eventInfo.AddEventHandler(null, eventDelegate);
+            lock (ExternalEventSubscriptionLock)
+            {
+                ExternalEventSubscriptions.Add(new ExternalEventSubscription
+                {
+                    Event = eventInfo,
+                    Handler = handler,
+                    Delegate = eventDelegate
+                });
+            }
+            return true;
+        }
+        catch (Exception exception)
+        {
+            UnityEngine.Debug.LogWarning($"DomaStats could not subscribe to external event {typeName}.{eventName}: {exception.Message}");
+            return false;
+        }
+    }
+
+    internal static bool UnsubscribeExternalEvent(string typeName, string eventName, Action<object> handler)
+    {
+        if (string.IsNullOrWhiteSpace(typeName) || string.IsNullOrWhiteSpace(eventName) || handler == null)
+        {
+            return false;
+        }
+        EventInfo eventInfo = null;
+        Type declaringType = FindLoadedType(typeName);
+        if (declaringType != null)
+        {
+            try
+            {
+                eventInfo = declaringType.GetEvent(eventName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            }
+            catch
+            {
+            }
+        }
+        ExternalEventSubscription subscription = null;
+        lock (ExternalEventSubscriptionLock)
+        {
+            for (int index = ExternalEventSubscriptions.Count - 1; index >= 0; index--)
+            {
+                ExternalEventSubscription candidate = ExternalEventSubscriptions[index];
+                if ((candidate.Event == eventInfo || (eventInfo == null && candidate.Event?.Name == eventName && candidate.Event?.DeclaringType?.FullName == typeName)) && candidate.Handler == handler)
+                {
+                    subscription = candidate;
+                    ExternalEventSubscriptions.RemoveAt(index);
+                    break;
+                }
+            }
+        }
+        if (subscription == null)
+        {
+            return false;
+        }
+        try
+        {
+            subscription.Event.RemoveEventHandler(null, subscription.Delegate);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            UnityEngine.Debug.LogWarning($"DomaStats could not unsubscribe from external event {typeName}.{eventName}: {exception.Message}");
+            return false;
+        }
+    }
+
     internal static T EventProperty<T>(object message, string propertyName, T fallback = default(T))
     {
         if (message == null || string.IsNullOrWhiteSpace(propertyName))
@@ -360,9 +474,48 @@ internal static class PuckApi
         return typeof(PuckApi).GetMethod(nameof(CreateEventDelegate), BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(eventType).Invoke(null, new object[] { handler }) as Delegate;
     }
 
+    private static Delegate CreateExternalEventDelegateMethod(Type eventHandlerType, Action<object> handler)
+    {
+        MethodInfo invokeMethod = eventHandlerType.GetMethod("Invoke", BindingFlags.Public | BindingFlags.Instance);
+        ParameterInfo[] parameters = invokeMethod?.GetParameters();
+        if (parameters == null || parameters.Length != 1)
+        {
+            return null;
+        }
+        return typeof(PuckApi).GetMethod(nameof(CreateExternalEventDelegate), BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(parameters[0].ParameterType).Invoke(null, new object[] { handler, eventHandlerType }) as Delegate;
+    }
+
+    private static Delegate CreateExternalEventDelegate<T>(Action<object> handler, Type eventHandlerType)
+    {
+        Action<T> callback = value => handler(value);
+        return Delegate.CreateDelegate(eventHandlerType, callback.Target, callback.Method);
+    }
+
     private static Action<T> CreateEventDelegate<T>(Action<object> handler)
     {
         return value => handler(value);
+    }
+
+    private static Type FindLoadedType(string fullName)
+    {
+        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            try
+            {
+                Type type = assembly.GetType(fullName, throwOnError: false);
+                if (type != null)
+                {
+                    return type;
+                }
+            }
+            catch (ReflectionTypeLoadException)
+            {
+            }
+            catch
+            {
+            }
+        }
+        return null;
     }
 
     private static List<T> InvokeList<T>(MethodInfo method, params object[] arguments)
