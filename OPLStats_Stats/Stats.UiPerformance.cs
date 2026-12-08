@@ -54,7 +54,7 @@ public partial class Stats
     private static void DisposeTooltipCallbacks(VisualElement tooltip)
     {
         if (tooltip == null) return;
-        StopTooltipRefresh(tooltip);
+        HideScoreboardTooltip(tooltip);
         if (_tooltipUnregisterActions.TryGetValue(tooltip, out var actions))
         {
             foreach (Action action in actions) action();
@@ -68,7 +68,7 @@ public partial class Stats
         if (_tooltipRefreshTasks.ContainsKey(tooltip)) return;
         update();
         _tooltipRefreshTasks[tooltip] = tooltip.schedule.Execute(() => {
-            if (!isVisible() || !IsScoreboardCurrentlyVisible()) { StopTooltipRefresh(tooltip); return; }
+            if (!isVisible() || !IsScoreboardCurrentlyVisible()) { HideScoreboardTooltip(tooltip); return; }
             update();
         }).Every(500);
     }
@@ -105,6 +105,7 @@ public partial class Stats
 
     private static void ResetTooltipPerformanceState()
     {
+        HideScoreboardTooltip(_activeScoreboardTooltip);
         _renderedBoxscorePayload = null;
         _renderedBoxscoreTab = null;
         _renderedBoxscoreFirstChild = null;

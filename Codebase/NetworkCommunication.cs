@@ -67,6 +67,11 @@ public static class NetworkCommunication
 	{
 		try
 		{
+			NetworkManager manager = NetworkManager.Singleton;
+			if (manager == null || !manager.IsListening || !manager.IsServer || manager.CustomMessagingManager == null || manager.ConnectedClientsIds.Count == 0)
+			{
+				return;
+			}
 			if (dataName == null)
 			{
 				dataName = "";
@@ -85,7 +90,7 @@ public static class NetworkCommunication
 			using FastBufferWriter messageStream = new FastBufferWriter(num, Allocator.Temp);
 			messageStream.WriteValue(dataName, oneByteChars: true);
 			messageStream.WriteBytes(bytes);
-			NetworkManager.Singleton.CustomMessagingManager.SendNamedMessageToAll(listener, messageStream, networkDelivery);
+			manager.CustomMessagingManager.SendNamedMessageToAll(listener, messageStream, networkDelivery);
 			if (Logging.IsEnabled(config) && !DataNamesToIgnore.Contains(dataName))
 			{
 				Logging.Log($"Sent data \"{dataName}\" ({bytes.Length} bytes - {num} total bytes) to all clients with listener {listener}.", config);

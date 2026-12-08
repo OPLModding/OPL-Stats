@@ -210,12 +210,21 @@ public partial class Stats : IPuckPlugin
 
 	private static void OnOfficialPlayerGameStateChanged(object message)
 	{
-		Event_OnPlayerGameStateChanged(new Dictionary<string, object>
+		try
 		{
-			["player"] = PuckApi.EventProperty<Player>(message, "Player"),
-			["oldGameState"] = PuckApi.EventProperty<PlayerGameState>(message, "OldGameState"),
-			["newGameState"] = PuckApi.EventProperty<PlayerGameState>(message, "NewGameState")
-		});
+			Player player = PuckApi.EventProperty<Player>(message, "Player");
+			if (player == null || !player) return;
+			Event_OnPlayerGameStateChanged(new Dictionary<string, object>
+			{
+				["player"] = player,
+				["oldGameState"] = PuckApi.EventProperty<PlayerGameState>(message, "OldGameState"),
+				["newGameState"] = PuckApi.EventProperty<PlayerGameState>(message, "NewGameState")
+			});
+		}
+		catch (Exception exception)
+		{
+			Logging.LogError($"Error handling official PlayerGameStateChanged event.\n{exception}", ServerConfig);
+		}
 	}
 
 	private static void OnOfficialChatCommandReceived(object message)
@@ -3409,6 +3418,7 @@ private static bool _askForKick = false;
 			Logging.Log("Enabled.", ServerConfig, bypassConfig: true);
 			Logging.Log("Stats mod loaded", _clientConfig);
 			NetworkCommunication.AddToNotLogList(DATA_NAMES_TO_IGNORE);
+			StartRuntimeDiagnostics();
 			if (ServerFunc.IsDedicatedServer())
 			{
 				Server_RegisterNamedMessageHandler();
@@ -3504,6 +3514,7 @@ private static bool _askForKick = false;
 		}
 		catch (Exception arg3)
 		{
+			StopRuntimeDiagnostics();
 			Logging.LogError($"Failed to enable.\n{arg3}", ServerConfig);
 			return false;
 		}
@@ -3516,6 +3527,7 @@ private static bool _askForKick = false;
 		//IL_00df->IL0130: Incompatible stack heights: 5 vs 1
 		try
 		{
+			StopRuntimeDiagnostics();
 			DrainFileWork();
             _combinedBatchClients.Clear();
             Application.quitting -= DrainFileWork;
@@ -3956,7 +3968,8 @@ private static bool _askForKick = false;
 		{
 			if (string.IsNullOrEmpty(item.Value))
 			{
-				dictionary.Add(item.Key, PuckApi.SteamId(PuckApi.GetPlayerByClientId(item.Key)));
+				Player pendingPlayer = PuckApi.GetPlayerByClientId(item.Key);
+				if (pendingPlayer != null && pendingPlayer) dictionary.Add(item.Key, PuckApi.SteamId(pendingPlayer));
 			}
 		}
 		foreach (KeyValuePair<ulong, string> item2 in dictionary)

@@ -5,6 +5,7 @@ global using CurrentUIChat = PuckUI::UIChat;
 global using CurrentUIManager = PuckUI::UIManager;
 global using CurrentUIScoreboard = PuckUI::UIScoreboard;
 global using CurrentUIView = PuckUI::UIView;
+global using CurrentUIInputCapture = PuckUI::UIInputCapture;
 global using CurrentEventManager = PuckCore::EventManager;
 
 internal static class CurrentMonoBehaviourSingleton<T> where T : UnityEngine.MonoBehaviour

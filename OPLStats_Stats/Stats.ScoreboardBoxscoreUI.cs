@@ -23,6 +23,8 @@ public partial class Stats
 {
 	private sealed class PlayerTooltipLabels
 	{
+		public Player Player;
+
 		public VisualElement Tooltip;
 
 		public Label Title;
@@ -742,24 +744,31 @@ public partial class Stats
 
 	private static bool IsScoreboardCurrentlyVisible()
 	{
+		CurrentUIScoreboard scoreboard = GetUIScoreboard();
+		if (scoreboard == null || !scoreboard.IsVisible || _boxscoreVisible || GlobalStateManager.UIPhase != UIPhase.Playing || !GlobalStateManager.UINavigation.IsScoreboardOpen)
+		{
+			return false;
+		}
 		VisualElement scoreboardContainer = GetScoreboardContainer();
 		if (scoreboardContainer == null || scoreboardContainer.panel == null)
 		{
 			return false;
 		}
 		Rect worldBound = scoreboardContainer.worldBound;
-		return worldBound.width > 1f && worldBound.height > 1f;
+		return scoreboardContainer.resolvedStyle.display != DisplayStyle.None && scoreboardContainer.resolvedStyle.visibility == Visibility.Visible && worldBound.width > 1f && worldBound.height > 1f;
 	}
 
 	private static void HideVisibleScoreboardTooltips(bool clearHoveredRows)
 	{
 		if (clearHoveredRows) _scoreboardRowHovered.Clear();
+		HideScoreboardTooltip(_activeScoreboardTooltip);
 		if (_tooltipsAlreadyHidden) return;
 		_tooltipsAlreadyHidden = true;
 		foreach (KeyValuePair<string, VisualElement> item in _playerTooltips)
 		{
 			if (item.Value != null)
 			{
+				StopTooltipRefresh(item.Value);
 				item.Value.style.display = DisplayStyle.None;
 			}
 		}
@@ -767,6 +776,7 @@ public partial class Stats
 		{
 			if (item2.Value != null)
 			{
+				StopTooltipRefresh(item2.Value);
 				item2.Value.style.display = DisplayStyle.None;
 			}
 		}
@@ -1531,6 +1541,15 @@ public partial class Stats
 		{
 			return;
 		}
+		if (_playerTooltips.TryGetValue(playerSteamId, out var existingTooltip)
+			&& ReferenceEquals(existingTooltip.parent, CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement)
+			&& _playerTooltipNameLabels.TryGetValue(playerSteamId, out var existingName) && ReferenceEquals(existingName, usernameLabel)
+			&& _playerTooltipContainers.TryGetValue(playerSteamId, out var existingRow) && ReferenceEquals(existingRow, playerRoot)
+			&& _playerTooltipLabels.TryGetValue(playerSteamId, out var existingLabels) && ReferenceEquals(existingLabels.Player, player)
+			&& _playerTooltipIsGoalie.TryGetValue(playerSteamId, out var existingGoalie) && existingGoalie == UseGoalieLayoutForTooltip(playerSteamId, player))
+		{
+			return;
+		}
 		VisualElement scoreboardPlayerUsernameContainer = GetScoreboardPlayerUsernameContainer(playerRoot);
 		Button scoreboardPlayerButton = GetScoreboardPlayerButton(playerRoot);
 		usernameLabel.pickingMode = PickingMode.Position;
@@ -1586,6 +1605,7 @@ public partial class Stats
 			_teamTooltipLabels.Remove(item.Key);
 		}
 		_teamTooltipLabels.Clear();
+		_teamTooltipAnchors.Clear();
 		_teamTooltipsSetup = false;
 	}
 
@@ -1594,11 +1614,16 @@ public partial class Stats
 		_scoreboardUiEnabled = enable;
 		if (!enable)
 		{
+			HideVisibleScoreboardTooltips(clearHoveredRows: true);
+			_teamTooltipSetupTask?.Pause();
+			_teamTooltipSetupTask = null;
+			_teamTooltipSetupRoot = null;
 			foreach (string playerSteamId in new List<string>(_playerTooltips.Keys))
 			{
 				RemovePlayerTooltip(playerSteamId);
 			}
 			RemoveTeamTooltips();
+			ResetTooltipPerformanceState();
 			return;
 		}
 		VisualElement scoreboardContainer = GetScoreboardContainer();
@@ -1606,6 +1631,7 @@ public partial class Stats
 		{
 			return;
 		}
+		HashSet<string> livePlayers = new HashSet<string>(StringComparer.Ordinal);
 		foreach (KeyValuePair<Player, VisualElement> item in GetScoreboardPlayerMap())
 		{
 			string steamId = PuckApi.SteamId(item.Key);
@@ -1613,8 +1639,13 @@ public partial class Stats
 			Label usernameLabel = GetScoreboardUsernameLabel(item.Value, item.Key);
 			if (!string.IsNullOrWhiteSpace(steamId) && playerRoot != null && usernameLabel != null)
 			{
+				livePlayers.Add(steamId);
 				TrySetupScoreboardTooltip(steamId, item.Key, playerRoot, usernameLabel, null);
 			}
+		}
+		foreach (string steamId in new List<string>(_playerTooltips.Keys))
+		{
+			if (!livePlayers.Contains(steamId)) RemovePlayerTooltip(steamId);
 		}
 		SetupTeamTooltips(scoreboardContainer);
 	}
@@ -1653,11 +1684,6 @@ public partial class Stats
 		label.pickingMode = PickingMode.Ignore;
 		label.style.textOverflow = TextOverflow.Clip;
 		label.style.overflow = Overflow.Visible;
-		label.schedule.Execute((Action)delegate
-		{
-			label.text = text;
-			label.MarkDirtyRepaint();
-		});
 		return label;
 	}
 
@@ -1682,6 +1708,8 @@ public partial class Stats
 
 	private static void SetupPlayerTooltip(Label nameLabel, VisualElement playerContainer, string playerSteamId, Player player, Label referenceLabel, float defaultFontSize = 13f)
 	{
+		bool restoreHover = _playerTooltips.TryGetValue(playerSteamId, out var previousTooltip)
+			&& ReferenceEquals(previousTooltip, _activeScoreboardTooltip) && ReferenceEquals(playerContainer, _activeTooltipAnchor);
 		if (_playerTooltips.TryGetValue(playerSteamId, out var value))
 		{
 			DisposeTooltipCallbacks(value);
@@ -1728,6 +1756,7 @@ public partial class Stats
 		Label titleLabel = new Label(playerTooltipDisplayName);
 		PlayerTooltipLabels playerTooltipLabels = new PlayerTooltipLabels
 		{
+			Player = player,
 			Tooltip = tooltip,
 			Title = titleLabel
 		};
@@ -1749,11 +1778,6 @@ public partial class Stats
 		titleLabel.pickingMode = PickingMode.Ignore;
 		titleLabel.style.textOverflow = TextOverflow.Clip;
 		titleLabel.style.overflow = Overflow.Visible;
-		titleLabel.schedule.Execute((Action)delegate
-		{
-			titleLabel.text = GetPlayerTooltipDisplayName(playerSteamId, player);
-			titleLabel.MarkDirtyRepaint();
-		});
 		tooltip.Add(titleLabel);
 		bool flag = UseGoalieLayoutForTooltip(playerSteamId, player);
 		if (flag)
@@ -1846,106 +1870,27 @@ public partial class Stats
 		_playerTooltipLabels[playerSteamId] = playerTooltipLabels;
 		tooltip.BringToFront();
 		tooltip.pickingMode = PickingMode.Ignore;
-		VisualElement scoreboardPlayerUsernameContainer = GetScoreboardPlayerUsernameContainer(playerContainer);
-		Button scoreboardPlayerButton = GetScoreboardPlayerButton(playerContainer);
-		VisualElement visualElement2 = (VisualElement)(object)scoreboardPlayerButton ?? playerContainer.parent ?? playerContainer;
-		HashSet<VisualElement> hashSet = new HashSet<VisualElement>();
 		Action showTooltip = delegate
 		{
-			if (IsTrackedPlayerTooltip(playerSteamId, tooltip) && tooltip.style.display == DisplayStyle.Flex &&
-                _playerTooltipIsGoalie.TryGetValue(playerSteamId, out bool existingGoalieLayout) && existingGoalieLayout == UseGoalieLayoutForTooltip(playerSteamId, player)) return;
-			_tooltipsAlreadyHidden = false;
+			if (!IsTrackedPlayerTooltip(playerSteamId, tooltip)) return;
 			try
 			{
-				if (IsClientStatsUiAuthorized() || _playerTooltips.ContainsKey(playerSteamId))
+				ShowScoreboardTooltip(tooltip, playerContainer, () =>
 				{
-					if (player != null && (bool)player)
-					{
-						bool flag2 = UseGoalieLayoutForTooltip(playerSteamId, player);
-						if (_playerTooltipIsGoalie.TryGetValue(playerSteamId, out var value2) && value2 != flag2 && _playerTooltipNameLabels.TryGetValue(playerSteamId, out var value3) && _playerTooltipContainers.TryGetValue(playerSteamId, out var value4) && value3 != null && value4 != null)
-						{
-							float defaultFontSize2 = 20f;
-							SetupPlayerTooltip(value3, value4, playerSteamId, player, value3, defaultFontSize2);
-							if (_playerTooltips.TryGetValue(playerSteamId, out var value5))
-							{
-								tooltip = value5;
-							}
-						}
-					}
 					UpdateTooltipStats(tooltip, playerSteamId, player);
 					ApplyPlayerTooltipFontSizes(tooltip, playerSteamId, 20f);
 					tooltip.style.backgroundColor = GetColorFromSteamId(playerSteamId);
-					tooltip.style.display = DisplayStyle.Flex;
-					tooltip.BringToFront();
-					ScheduleVisiblePlayerTooltipRefresh(playerSteamId, tooltip);
-					tooltip.schedule.Execute((Action)delegate
-					{
-						if (!IsTrackedPlayerTooltip(playerSteamId, tooltip) || tooltip.style.display != DisplayStyle.Flex)
-						{
-							return;
-						}
-						ScheduleVisiblePlayerTooltipPositionRefresh(playerSteamId, tooltip, nameLabel);
-						ApplyPlayerTooltipFontSizes(tooltip, playerSteamId, 20f);
-						foreach (Label item in tooltip.Children().OfType<Label>())
-						{
-							string text = item.text;
-							item.text = "";
-							item.text = text;
-							item.MarkDirtyRepaint();
-						}
-					});
-				}
+				}, () => UpdateTooltipPosition(tooltip, nameLabel));
+				if (ReferenceEquals(_activeScoreboardTooltip, tooltip)) ScheduleVisiblePlayerTooltipRefresh(playerSteamId, tooltip);
 			}
 			catch (Exception arg2)
 			{
+				HideScoreboardTooltip(tooltip);
 				Logging.LogError($"Error showing tooltip: {arg2}", _clientConfig);
 			}
 		};
-		Action hideTooltip = delegate
-		{
-			StopTooltipRefresh(tooltip);
-			tooltip.style.display = DisplayStyle.None;
-		};
-		RegisterTooltipHoverCallbacks(nameLabel);
-		RegisterTooltipHoverCallbacks(scoreboardPlayerUsernameContainer);
-		RegisterTooltipHoverCallbacks(playerContainer);
-		RegisterTooltipHoverCallbacks(visualElement2);
-		void RegisterTooltipHoverCallbacks(VisualElement target)
-		{
-			if (target == null || !hashSet.Add(target))
-			{
-				return;
-			}
-			target.pickingMode = PickingMode.Position;
-			RegisterTooltipCallback<MouseEnterEvent>(tooltip, target, delegate
-			{
-				showTooltip();
-			});
-			RegisterTooltipCallback<PointerEnterEvent>(tooltip, target, delegate
-			{
-				showTooltip();
-			});
-			RegisterTooltipCallback<MouseLeaveEvent>(tooltip, target, delegate
-			{
-				hideTooltip();
-			});
-			RegisterTooltipCallback<PointerLeaveEvent>(tooltip, target, delegate
-			{
-				hideTooltip();
-			});
-			RegisterTooltipCallback<MouseMoveEvent>(tooltip, target, delegate
-			{
-				if (IsTrackedPlayerTooltip(playerSteamId, tooltip) && tooltip.style.display == DisplayStyle.Flex)
-				{
-					float time = Time.time;
-					if (!_tooltipMoveTimes.ContainsKey(tooltip) || time - _tooltipMoveTimes[tooltip] > 0.1f)
-					{
-						_tooltipMoveTimes[tooltip] = time;
-						UpdateTooltipPosition(tooltip, nameLabel);
-					}
-				}
-			});
-		}
+		RegisterScoreboardTooltipHoverCallbacks(tooltip, playerContainer, showTooltip, () => UpdateTooltipPosition(tooltip, nameLabel));
+		if (restoreHover) showTooltip();
 	}
 
 	private static void UpdateFaceoffStatsFromPbp()
@@ -2471,6 +2416,13 @@ public partial class Stats
 
 	private static void EnsureBoxscoreOverlayView()
 	{
+		CurrentUIManager manager = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance;
+		if (manager == null || _boxscoreOverlay == null) return;
+		if (_boxscoreOverlayView == null)
+		{
+			_boxscoreOverlayView = manager.gameObject.AddComponent<BoxscoreOverlayView>();
+		}
+		CurrentUIManager.RegisterView(_boxscoreOverlayView);
 	}
 
 	private static void GetBoxscoreViewportSize(out float viewportWidth, out float viewportHeight)
@@ -2620,6 +2572,7 @@ public partial class Stats
 		}
 		if (_boxscoreOverlay != null && _boxscoreOverlay.parent != null)
 		{
+			EnsureBoxscoreOverlayView();
 			return;
 		}
 		_boxscoreTabButtons.Clear();
@@ -2848,8 +2801,10 @@ public partial class Stats
 				return;
 			}
 			_boxscoreVisible = true;
+			HideVisibleScoreboardTooltips(clearHoveredRows: true);
 			ApplyBoxscorePanelSizeFromConfig();
 			_boxscoreOverlay.style.display = DisplayStyle.Flex;
+			_boxscoreOverlay.BringToFront();
 			UpdateBoxscoreHintPromptState();
 			_boxscoreSummaryLabel.text = BuildBoxscoreSummary();
 			RefreshBoxscoreTabButtonVisibility(refreshVisiblePanel: false);
@@ -2896,6 +2851,12 @@ public partial class Stats
 			ClearBoxscorePlayerDetailState();
 			_boxscoreVisible = false;
 			EndBoxscoreResize(saveSize: false);
+			if (_boxscoreOverlayView != null)
+			{
+				CurrentUIManager.UnregisterView(_boxscoreOverlayView);
+				UnityEngine.Object.Destroy(_boxscoreOverlayView);
+				_boxscoreOverlayView = null;
+			}
 			if (_boxscoreOverlay != null)
 			{
 				_boxscoreOverlay.RemoveFromHierarchy();
@@ -3509,10 +3470,24 @@ public partial class Stats
 
 	private static void SetupTeamTooltips(VisualElement scoreboardContainer)
 	{
+		if (_teamTooltipsSetup)
+		{
+			if (_teamTooltipAnchors.Values.All(anchor => anchor.panel != null && anchor.panel == scoreboardContainer.panel)) return;
+			RemoveTeamTooltips();
+		}
+		if (_teamTooltipSetupTask != null)
+		{
+			if (ReferenceEquals(_teamTooltipSetupRoot, scoreboardContainer)) return;
+			_teamTooltipSetupTask.Pause();
+			_teamTooltipSetupTask = null;
+		}
 		try
 		{
-			scoreboardContainer.schedule.Execute((Action)delegate
+			_teamTooltipSetupRoot = scoreboardContainer;
+			_teamTooltipSetupTask = scoreboardContainer.schedule.Execute((Action)delegate
 			{
+				_teamTooltipSetupTask = null;
+				if (!_scoreboardUiEnabled || scoreboardContainer.panel == null || !ReferenceEquals(scoreboardContainer, GetScoreboardContainer())) return;
 				try
 				{
 					if (!_teamTooltipsSetup)
@@ -3667,21 +3642,22 @@ public partial class Stats
 						if (label != null)
 						{
 							label.pickingMode = PickingMode.Position;
-							SetupTeamTooltip(label, PlayerTeam.Red, label);
+							SetupTeamTooltip(label, PlayerTeam.Blue, label);
 						}
 						if (label2 != null)
 						{
 							label2.pickingMode = PickingMode.Position;
-							SetupTeamTooltip(label2, PlayerTeam.Blue, label2);
+							SetupTeamTooltip(label2, PlayerTeam.Red, label2);
 						}
-						_teamTooltipsSetup = true;
+						_teamTooltipsSetup = label != null && label2 != null;
 					}
 				}
 				catch (Exception arg3)
 				{
 					Logging.LogError($"Error in scheduled SetupTeamTooltips: {arg3}", _clientConfig);
 				}
-			}).ExecuteLater(500L);
+			});
+			_teamTooltipSetupTask.ExecuteLater(1L);
 		}
 		catch (Exception arg)
 		{
@@ -3691,6 +3667,8 @@ public partial class Stats
 
 	private static void SetupTeamTooltip(Label scoreLabel, PlayerTeam team, Label referenceLabel)
 	{
+		if (_teamTooltipAnchors.TryGetValue(team, out var existingAnchor) && ReferenceEquals(existingAnchor, scoreLabel)
+			&& _teamTooltips.TryGetValue(team, out var existingTooltip) && existingTooltip.parent != null) return;
 		string text = ((team == PlayerTeam.Blue) ? "Blue Team" : "Red Team");
 		string text2 = team.ToString();
 		if (_teamTooltips.TryGetValue(team, out var value))
@@ -3704,7 +3682,8 @@ public partial class Stats
 		_teamTooltipLabels.Remove(team);
 		VisualElement tooltip = new VisualElement
 		{
-			name = "TeamTooltip_" + text2
+			name = "TeamTooltip_" + text2,
+			pickingMode = PickingMode.Ignore
 		};
 		tooltip.style.position = Position.Absolute;
 		if (team == PlayerTeam.Blue)
@@ -3769,7 +3748,7 @@ public partial class Stats
 			OffensiveZoneEntries = CreateTeamStatLabel(tooltip, "OZ Entries", "TooltipTeamOZEntries_" + text2, referenceLabel, defaultFontSize),
 			Possession = CreateTeamStatLabel(tooltip, "Possession", "TooltipTeamPossession_" + text2, referenceLabel, defaultFontSize)
 		};
-		VisualElement parent = scoreLabel.parent;
+		VisualElement parent = CurrentMonoBehaviourSingleton<CurrentUIManager>.Instance?.RootVisualElement;
 		if (parent != null)
 		{
 			parent.Add(tooltip);
@@ -3786,49 +3765,14 @@ public partial class Stats
 		}
 		_teamTooltips.Add(team, tooltip);
 		_teamTooltipLabels[team] = teamTooltipLabels;
+		_teamTooltipAnchors[team] = scoreLabel;
 		Action showTooltip = delegate
 		{
-			if (IsTrackedTeamTooltip(team, tooltip) && tooltip.style.display == DisplayStyle.Flex) return;
-			_tooltipsAlreadyHidden = false;
-			UpdateTeamTooltipStats(tooltip, team);
-			tooltip.style.display = DisplayStyle.Flex;
-			tooltip.BringToFront();
-			UpdateTeamTooltipPosition(tooltip, scoreLabel, team);
-			ScheduleVisibleTeamTooltipRefresh(team, tooltip);
+			if (!IsTrackedTeamTooltip(team, tooltip)) return;
+			ShowScoreboardTooltip(tooltip, scoreLabel, () => UpdateTeamTooltipStats(tooltip, team), () => UpdateTeamTooltipPosition(tooltip, scoreLabel, team));
+			if (ReferenceEquals(_activeScoreboardTooltip, tooltip)) ScheduleVisibleTeamTooltipRefresh(team, tooltip);
 		};
-		Action hideTooltip = delegate
-		{
-			StopTooltipRefresh(tooltip);
-			tooltip.style.display = DisplayStyle.None;
-		};
-		RegisterTooltipCallback<MouseEnterEvent>(tooltip, scoreLabel, delegate
-		{
-			showTooltip();
-		});
-		RegisterTooltipCallback<PointerEnterEvent>(tooltip, scoreLabel, delegate
-		{
-			showTooltip();
-		});
-		RegisterTooltipCallback<MouseLeaveEvent>(tooltip, scoreLabel, delegate
-		{
-			hideTooltip();
-		});
-		RegisterTooltipCallback<PointerLeaveEvent>(tooltip, scoreLabel, delegate
-		{
-			hideTooltip();
-		});
-		RegisterTooltipCallback<MouseMoveEvent>(tooltip, scoreLabel, delegate
-		{
-			if (IsTrackedTeamTooltip(team, tooltip) && tooltip.style.display == DisplayStyle.Flex)
-			{
-				float time = Time.time;
-				if (!_tooltipMoveTimes.ContainsKey(tooltip) || time - _tooltipMoveTimes[tooltip] > 0.1f)
-				{
-					_tooltipMoveTimes[tooltip] = time;
-					UpdateTeamTooltipPosition(tooltip, scoreLabel, team);
-				}
-			}
-		});
+		RegisterScoreboardTooltipHoverCallbacks(tooltip, scoreLabel, showTooltip, () => UpdateTeamTooltipPosition(tooltip, scoreLabel, team));
 	}
 
 	private static Label CreateTeamStatLabel(VisualElement tooltip, string labelText, string labelName, Label referenceLabel, float defaultFontSize)
@@ -4053,7 +3997,6 @@ public partial class Stats
 				}
 				tooltip.style.left = num4;
 				tooltip.style.top = num3;
-				Logging.Log($"Tooltip positioned at ({num4}, {num3}) relative to parent. Label world: ({worldBound.x}, {worldBound.y}) size {worldBound.width}x{worldBound.height}, Parent world size: {worldBound2.width}x{worldBound2.height}", _clientConfig, bypassConfig: true);
 			}
 			else
 			{

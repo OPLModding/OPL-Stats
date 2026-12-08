@@ -242,6 +242,50 @@ public partial class Stats
 
 	internal class BoxscoreOverlayView : CurrentUIView
 	{
+		public override void Awake()
+		{
+			base.Awake();
+			InputCapture = CurrentUIInputCapture.WhileVisible;
+		}
+
+		protected override bool ShouldBeVisible => _boxscoreVisible && GlobalStateManager.UIPhase == UIPhase.Playing;
+
+		public override bool BlocksGameInput => _boxscoreVisible;
+
+		public override bool ClaimsClick => _boxscoreVisible;
+
+		protected override VisualElement ResolveView(VisualElement root)
+		{
+			if (_boxscoreOverlay != null && _boxscoreOverlay.parent != root)
+			{
+				root.Add(_boxscoreOverlay);
+			}
+			return _boxscoreOverlay;
+		}
+
+		protected override bool HandleCancel()
+		{
+			if (!_boxscoreVisible)
+			{
+				return false;
+			}
+			HideBoxscorePanel(setPauseSuppression: true);
+			return true;
+		}
+
+		protected override void HandleHidden()
+		{
+			if (_boxscoreVisible)
+			{
+				HideBoxscorePanel();
+			}
+		}
+
+		public override void OnDestroy()
+		{
+			CurrentUIManager.UnregisterView(this);
+			base.OnDestroy();
+		}
 	}
 
 	internal class BoxscoreSnapshotBase
