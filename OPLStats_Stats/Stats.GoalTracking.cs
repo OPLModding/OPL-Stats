@@ -75,10 +75,20 @@ public partial class Stats
 
 	private static void ResolveGoalNotificationParticipants(NetworkObjectReference goalPlayerNetworkObjectReference, NetworkObjectReference assistPlayerNetworkObjectReference, NetworkObjectReference secondAssistPlayerNetworkObjectReference, NetworkObjectReference puckNetworkObjectReference, out Player goalPlayer, out Player assistPlayer, out Player secondAssistPlayer, out Puck puck)
 	{
-		goalPlayer = NetworkingUtils.GetPlayerFromNetworkObjectReference(goalPlayerNetworkObjectReference);
-		assistPlayer = NetworkingUtils.GetPlayerFromNetworkObjectReference(assistPlayerNetworkObjectReference);
-		secondAssistPlayer = NetworkingUtils.GetPlayerFromNetworkObjectReference(secondAssistPlayerNetworkObjectReference);
-		puck = NetworkingUtils.GetPuckFromNetworkObjectReference(puckNetworkObjectReference);
+		goalPlayer = ResolveNetworkComponent<Player>(goalPlayerNetworkObjectReference);
+		assistPlayer = ResolveNetworkComponent<Player>(assistPlayerNetworkObjectReference);
+		secondAssistPlayer = ResolveNetworkComponent<Player>(secondAssistPlayerNetworkObjectReference);
+		puck = ResolveNetworkComponent<Puck>(puckNetworkObjectReference);
+	}
+
+	private static T ResolveNetworkComponent<T>(NetworkObjectReference reference) where T : Component
+	{
+		NetworkManager networkManager = NetworkManager.Singleton;
+		if (networkManager == null || networkManager.SpawnManager == null || !reference.TryGet(out NetworkObject networkObject, networkManager) || networkObject == null)
+		{
+			return null;
+		}
+		return networkObject.GetComponent<T>();
 	}
 
 	private static void RecoverGoalParticipantsFromTracking(PlayerTeam byTeam, ref Player goalPlayer, ref Player assistPlayer, ref Player secondAssistPlayer)

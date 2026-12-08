@@ -6,6 +6,8 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <ImplicitUsings>false</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <!-- Archived DLLs under the workspace must never override the explicit game references. -->
+    <AssemblySearchPaths>{HintPathFromItem};{TargetFrameworkDirectory};{RawFileName}</AssemblySearchPaths>
     <DeployOnBuild Condition="'$(DeployOnBuild)' == ''">false</DeployOnBuild>
     <AssemblyName>DomaStatsBranch</AssemblyName>
     <RootNamespace>DomaStatsBranch</RootNamespace>
@@ -89,6 +91,11 @@
 
   <Target Name="ValidateExpectedGoalsModel" BeforeTargets="Build">
     <Error Condition="!Exists('$(ExpectedGoalsModelPath)')" Text="Expected goals model file not found at $(ExpectedGoalsModelPath). Run the offline trainer separately before building." />
+  </Target>
+
+  <Target Name="ValidatePuckManagedAssemblies" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(PuckManagedDir)\Puck.dll')" Text="Current Puck.dll not found in $(PuckManagedDir). Set PuckGameDir or PuckManagedDir to the installed game." />
+    <Error Condition="!Exists('$(PuckManagedDir)\Puck.Core.dll') Or !Exists('$(PuckManagedDir)\Puck.UI.dll')" Text="Puck.Core.dll and Puck.UI.dll are required from the same current Puck installation." />
   </Target>
 
   <Target Name="PostBuildMoveDll" AfterTargets="Build" Condition="'$(DeployOnBuild)' == 'true'">

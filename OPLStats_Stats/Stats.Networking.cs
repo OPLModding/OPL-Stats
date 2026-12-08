@@ -55,7 +55,7 @@ public partial class Stats
 	{
 		if (!_rulesetModEnabled.HasValue || !_rulesetModEnabled.Value)
 		{
-			_rulesetModEnabled = ModManager.EnabledMods.Any((Mod mod) => mod.Id == "3501446576" || mod.Id == "3500559233");
+			_rulesetModEnabled = ModManager.GetEnabledMods().Any((Mod mod) => mod.Id == "3501446576" || mod.Id == "3500559233");
 			Logging.Log($"Ruleset mod is enabled : {_rulesetModEnabled}.", ServerConfig, bypassConfig: true);
 		}
 	}
@@ -65,7 +65,7 @@ public partial class Stats
 		modId = "";
 		try
 		{
-			Mod mod = ModManager.EnabledMods.FirstOrDefault((Mod enabledMod) => enabledMod != null && !string.IsNullOrWhiteSpace(enabledMod.Id) && CONFLICTING_WORKSHOP_MOD_IDS.Contains(enabledMod.Id));
+			Mod mod = ModManager.GetEnabledMods().FirstOrDefault((Mod enabledMod) => enabledMod != null && !string.IsNullOrWhiteSpace(enabledMod.Id) && CONFLICTING_WORKSHOP_MOD_IDS.Contains(enabledMod.Id));
 			if (mod == null)
 			{
 				return false;

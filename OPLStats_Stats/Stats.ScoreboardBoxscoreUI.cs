@@ -3589,7 +3589,7 @@ public partial class Stats
 						{
 							try
 							{
-								UIDocument[] array = UnityEngine.Object.FindObjectsByType<UIDocument>(FindObjectsSortMode.None);
+								UIDocument[] array = UnityEngine.Object.FindObjectsByType<UIDocument>();
 								foreach (UIDocument uIDocument in array)
 								{
 									if (uIDocument?.rootVisualElement != null)

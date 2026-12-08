@@ -163,20 +163,22 @@ internal static class PuckApi
             return new OfficialPlayerStats
             {
                 Team = GetPropertyValue(result, "team", team),
-                Goals = GetPropertyValue(role, "goals", 0),
-                Assists = GetPropertyValue(role, "primaryAssists", 0) + GetPropertyValue(role, "secondaryAssists", 0),
-                ShotsOnGoal = GetPropertyValue(role, "shotsOnGoal", 0),
+                Goals = GetCombinedRoleStatistic(skater, goalie, "goals"),
+                Assists = GetCombinedRoleStatistic(skater, goalie, "primaryAssists") + GetCombinedRoleStatistic(skater, goalie, "secondaryAssists"),
+                ShotsOnGoal = GetCombinedRoleStatistic(skater, goalie, "shotsOnGoal"),
                 Saves = GetPropertyValue(goalie, "saves", 0),
                 GoalsAgainst = GetPropertyValue(goalie, "goalsAgainst", 0),
                 Blocks = GetPropertyValue(skater, "blockedShots", 0),
-                Passes = GetPropertyValue(role, "passesCompleted", 0),
-                ShotAttempts = GetPropertyValue(role, "shotAttempts", 0),
-                Hits = GetPropertyValue(role, "hits", 0),
-                Takeaways = GetPropertyValue(role, "takeaways", 0),
-                Giveaways = GetPropertyValue(role, "giveaways", 0),
+                Passes = GetCombinedRoleStatistic(skater, goalie, "passesCompleted"),
+                ShotAttempts = GetCombinedRoleStatistic(skater, goalie, "shotAttempts"),
+                Hits = GetCombinedRoleStatistic(skater, goalie, "hits"),
+                Takeaways = GetCombinedRoleStatistic(skater, goalie, "takeaways"),
+                Giveaways = GetCombinedRoleStatistic(skater, goalie, "giveaways"),
                 FaceoffsWon = GetPropertyValue(skater, "faceoffsWon", 0),
                 FaceoffsLost = GetPropertyValue(skater, "faceoffsLost", 0),
-                IsGoalie = goalie != null
+                IsGoalie = GetPropertyValue(goalie, "timeOnIce", 0f) > GetPropertyValue(skater, "timeOnIce", 0f)
+                    || (GetPropertyValue(goalie, "saves", 0) + GetPropertyValue(goalie, "goalsAgainst", 0) > 0
+                        && GetPropertyValue(skater, "timeOnIce", 0f) <= 0f)
             };
         }
         catch
@@ -353,7 +355,7 @@ internal static class PuckApi
             {
                 return false;
             }
-            eventInfo.AddEventHandler(null, eventDelegate);
+            eventInfo.GetAddMethod(nonPublic: true).Invoke(null, new object[] { eventDelegate });
             lock (ExternalEventSubscriptionLock)
             {
                 ExternalEventSubscriptions.Add(new ExternalEventSubscription
@@ -399,7 +401,6 @@ internal static class PuckApi
                 if ((candidate.Event == eventInfo || (eventInfo == null && candidate.Event?.Name == eventName && candidate.Event?.DeclaringType?.FullName == typeName)) && candidate.Handler == handler)
                 {
                     subscription = candidate;
-                    ExternalEventSubscriptions.RemoveAt(index);
                     break;
                 }
             }
@@ -410,7 +411,16 @@ internal static class PuckApi
         }
         try
         {
-            subscription.Event.RemoveEventHandler(null, subscription.Delegate);
+            MethodInfo removeMethod = subscription.Event.GetRemoveMethod(nonPublic: true);
+            if (removeMethod == null)
+            {
+                return false;
+            }
+            removeMethod.Invoke(null, new object[] { subscription.Delegate });
+            lock (ExternalEventSubscriptionLock)
+            {
+                ExternalEventSubscriptions.Remove(subscription);
+            }
             return true;
         }
         catch (Exception exception)
@@ -469,6 +479,11 @@ internal static class PuckApi
         }
     }
 
+    private static int GetCombinedRoleStatistic(object skater, object goalie, string propertyName)
+    {
+        return GetPropertyValue(skater, propertyName, 0) + GetPropertyValue(goalie, propertyName, 0);
+    }
+
     private static Delegate CreateEventDelegateMethod(Type eventType, Action<object> handler)
     {
         return typeof(PuckApi).GetMethod(nameof(CreateEventDelegate), BindingFlags.NonPublic | BindingFlags.Static).MakeGenericMethod(eventType).Invoke(null, new object[] { handler }) as Delegate;
@@ -478,7 +493,7 @@ internal static class PuckApi
     {
         MethodInfo invokeMethod = eventHandlerType.GetMethod("Invoke", BindingFlags.Public | BindingFlags.Instance);
         ParameterInfo[] parameters = invokeMethod?.GetParameters();
-        if (parameters == null || parameters.Length != 1)
+        if (parameters == null || parameters.Length != 1 || invokeMethod.ReturnType != typeof(void) || parameters[0].ParameterType.IsByRef)
         {
             return null;
         }

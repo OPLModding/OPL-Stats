@@ -19,6 +19,8 @@ Generated builds, local game assemblies, decompilation output, and machine-speci
 2. Install Puck and ensure its managed assemblies are available under the standard Steam installation path, or override `PuckGameDir`/`PuckManagedDir` when building.
 3. Keep `config/doma_stats/xg_model.json` present. The model is required by the build and is bundled with deployment.
 
+The build resolves game references from `PuckManagedDir` before any other location. Archived or decompiled DLLs in the workspace must not be used as build references. The build fails early if the current `Puck.dll`, `Puck.Core.dll`, or `Puck.UI.dll` is missing.
+
 Build without deployment:
 
 ```powershell
@@ -32,6 +34,8 @@ dotnet build DomaStatsBranch.csproj -c Release -p:DeployOnBuild=true
 ```
 
 The deployment target copies the plugin DLL and `xg_model.json` to the configured Puck plugins directory. The game should be closed before replacing a loaded plugin.
+
+For a B1572 Workshop upload, deploy into the content folder's `B1572` subdirectory by setting `PluginDeployDir` to that subdirectory. Keep `DomaStatsBranch.dll` and `xg_model.json` together there. Puck uses the `B1572` directory name to declare compatibility with B1572 hotfix builds, including B1572.4.
 
 ## Exports
 

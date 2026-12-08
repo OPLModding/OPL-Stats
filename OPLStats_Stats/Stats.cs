@@ -23,6 +23,8 @@ public partial class Stats : IPuckPlugin
 {
 	private const string SHOOTOUT_CONTROLLER_TYPE_NAME = "PoncePuck.Shootout.ShootoutController";
 
+	private static readonly FieldInfo NativeUIViewsField = typeof(CurrentUIManager).GetField("views", BindingFlags.Static | BindingFlags.NonPublic);
+
 	private static bool _shootoutEventsConnected;
 
 	private static float _nextShootoutEventSubscriptionAttempt;
@@ -61,6 +63,7 @@ public partial class Stats : IPuckPlugin
 		PuckApi.UnsubscribeExternalEvent(SHOOTOUT_CONTROLLER_TYPE_NAME, "ShootoutWin", OnExternalShootoutWin);
 		_shootoutEventsConnected = false;
 		_nextShootoutEventSubscriptionAttempt = 0f;
+		_shootoutEventConnectionAttemptLogged = false;
 	}
 
 	private static Dictionary<string, object> NormalizeExternalShootoutPayload(object message)
@@ -442,7 +445,7 @@ public partial class Stats : IPuckPlugin
 					{
 						return;
 					}
-					if (GlobalStateManager.UIState.Phase != UIPhase.Playing || GlobalStateManager.UIState.IsInteracting)
+					if (GlobalStateManager.UIPhase != UIPhase.Playing || GlobalStateManager.UIState.IsGameInputBlocked || GlobalStateManager.UIState.IsMouseRequired)
 					{
 						return;
 					}
@@ -3582,17 +3585,7 @@ private static bool _askForKick = false;
 		{
 			return;
 		}
-		ChatMessage chatMessage = new ChatMessage
-		{
-			SteamID = null,
-			Username = null,
-			Team = null,
-			Content = message,
-			Timestamp = Utils.GetTimestamp(),
-			IsQuickChat = false,
-			IsTeamChat = false,
-			IsSystem = true
-		};
+		ChatMessage chatMessage = ChatMessage.CreateSystem(message);
 		if (ServerFunc.IsDedicatedServer())
 		{
 			Type type = instance.GetType();
@@ -3631,7 +3624,7 @@ private static bool _askForKick = false;
 		{
 			return null;
 		}
-		if (!SystemFunc.TryGetPrivateField(typeof(CurrentUIManager), instance, "views", out List<CurrentUIView> views) || views == null)
+		if (!(NativeUIViewsField?.GetValue(null) is IEnumerable<CurrentUIView> views))
 		{
 			return null;
 		}

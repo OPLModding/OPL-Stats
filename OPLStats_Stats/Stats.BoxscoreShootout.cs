@@ -308,7 +308,7 @@ public partial class Stats
 		if (_shootoutControllerType != null)
 		{
 			_shootoutControllerInstanceProperty = _shootoutControllerType.GetProperty("Instance", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-			_shootoutControllerGetCurrentStateMethod = _shootoutControllerType.GetMethod("GetCurrentState", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+			_shootoutControllerGetCurrentStateMethod = _shootoutControllerType.GetMethod("GetCurrentState", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
 			_shootoutControllerResolveGoalieForTeamMethod = _shootoutControllerType.GetMethod("ResolveGoalieForTeam", BindingFlags.Instance | BindingFlags.NonPublic);
 			_shootoutControllerCurrentShooterField = _shootoutControllerType.GetField("_currentShooter", BindingFlags.Instance | BindingFlags.NonPublic);
 			_shootoutControllerCurrentGoalieField = _shootoutControllerType.GetField("_currentGoalie", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -330,7 +330,12 @@ public partial class Stats
 		}
 		try
 		{
-			object obj = _shootoutControllerGetCurrentStateMethod.Invoke(null, null);
+			object controller = GetShootoutControllerInstance();
+			if (controller == null)
+			{
+				return false;
+			}
+			object obj = _shootoutControllerGetCurrentStateMethod.Invoke(controller, null);
 			if (obj is Dictionary<string, object> dictionary)
 			{
 				state = dictionary;
