@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <LangVersion>12</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Codebase/SystemFunc.cs" Link="SystemFunc.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="GameStubs.cs" />
+  </ItemGroup>
+</Project>

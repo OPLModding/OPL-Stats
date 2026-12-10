@@ -216,12 +216,13 @@ public static class SystemFunc
 
 	public static bool GetHasFallen(PlayerBody body)
 	{
-		return GetPlayerBodyBoolField(body, "HasFallen");
+		// B1572 exposes HasFallen as a property; a field lookup silently returns false.
+		return body != null && body.HasFallen;
 	}
 
 	public static bool GetHasSlipped(PlayerBody body)
 	{
-		return GetPlayerBodyBoolField(body, "HasSlipped");
+		return body != null && body.HasSlipped;
 	}
 
 	public static string RemoveWhitespace(string input)
