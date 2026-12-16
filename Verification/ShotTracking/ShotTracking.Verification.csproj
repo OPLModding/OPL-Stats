@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <LangVersion>12</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>C:\Program Files (x86)\Steam\steamapps\common\Puck\Puck_Data\Managed\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Compile Include="../../Codebase/ShotTrackingLedger.cs" Link="ShotTrackingLedger.cs" />
+    <Compile Include="../../Codebase/ShotOpeningGeometry.cs" Link="ShotOpeningGeometry.cs" />
+    <Compile Include="../../Codebase/ShotReleaseHistory.cs" Link="ShotReleaseHistory.cs" />
+    <Compile Include="../../Codebase/ShotIncomingEvidence.cs" Link="ShotIncomingEvidence.cs" />
+    <Compile Include="../../Codebase.Configs/IConfig.cs" Link="IConfig.cs" />
+    <Compile Include="../../Codebase.Configs/ISubConfig.cs" Link="ISubConfig.cs" />
+    <Compile Include="../../OPLStats_Stats.Configs/ServerConfig.cs" Link="ServerConfig.cs" />
+    <Compile Include="../../OPLStats_Stats.Configs/OldServerConfig.cs" Link="OldServerConfig.cs" />
+    <Compile Include="ConfigLoggingStub.cs" />
+    <Compile Include="DetectionRegression.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="NativeBindings.cs" />
+  </ItemGroup>
+</Project>

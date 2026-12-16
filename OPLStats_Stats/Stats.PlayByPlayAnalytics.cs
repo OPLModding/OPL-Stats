@@ -23,6 +23,7 @@ public partial class Stats
 {
 	private static bool SendSOGDuringGoal(Player player)
 	{
+		if (ReliableShotTrackingEnabled) return false;
 		ResetPuckWasSavedOrBlockedChecks();
 		if (!_lastShotWasCounted[player.Team])
 		{
@@ -239,6 +240,7 @@ public partial class Stats
 
 	private static void SendSavePercDuringGoal(PlayerTeam team, bool saveWasCounted)
 	{
+		if (ReliableShotTrackingEnabled) return;
 		Player otherTeamGoalie = PlayerFunc.GetOtherTeamGoalie(team);
 		if (otherTeamGoalie == null)
 		{
@@ -419,6 +421,7 @@ public partial class Stats
 						_faceoffPossessionTeam = value;
 					}
 					_currentTeamInPossession = value;
+					_statPossessionSequence++;
 					_currentPlayInPossession = 0;
 					_teamHasExitedDZ[value] = false;
 					_teamHasEnteredOZ[value] = false;
@@ -461,6 +464,9 @@ public partial class Stats
 			{
 				EventId = _nextPlayByPlayEventId++,
 				EventType = eventType,
+				PlaySequence = _statPlaySequence,
+				PossessionSequence = _statPossessionSequence,
+				PuckNetworkId = PuckApi.GetPuck() ? PuckApi.GetPuck().NetworkObjectId : 0,
 				GameTime = num,
 				Period = currentPeriod,
 				PlayerSteamId = text,
@@ -475,8 +481,8 @@ public partial class Stats
 				ForceMagnitude = velocity.magnitude,
 				Outcome = outcome2,
 				Flags = flags2,
-				Team = ((value == PlayerTeam.Red) ? "Blue" : "Red"),
-				TeamInPossession = (teamInPossessionOverride ?? (((!skipPossessionReset && (eventType != PlayByPlayEventType.Touch || !(outcome == "failed") || _currentTeamInPossession == value)) || _currentTeamInPossession == PlayerTeam.None) ? ((value == PlayerTeam.Red) ? "Blue" : "Red") : ((_currentTeamInPossession == PlayerTeam.Red) ? "Blue" : "Red"))),
+				Team = StatTeamLabel(value),
+				TeamInPossession = (teamInPossessionOverride ?? (((!skipPossessionReset && (eventType != PlayByPlayEventType.Touch || !(outcome == "failed") || _currentTeamInPossession == value)) || _currentTeamInPossession == PlayerTeam.None) ? StatTeamLabel(value) : StatTeamLabel(_currentTeamInPossession))),
 				CurrentPlayInPossession = ((eventType == PlayByPlayEventType.Takeaway || eventType == PlayByPlayEventType.Turnover) ? "0" : (((skipPossessionReset || (eventType == PlayByPlayEventType.Touch && outcome == "failed" && _currentTeamInPossession != value)) && _currentTeamInPossession != PlayerTeam.None) ? _currentPlayInPossession.ToString() : ((_currentTeamInPossession == value) ? _currentPlayInPossession.ToString() : "0"))),
 				ScoreState = GetScoreState(value),
 				Timestamp = DateTime.UtcNow
@@ -500,9 +506,9 @@ public partial class Stats
 				_playByPlayEvents.Add(playByPlayEvent);
 			}
 			_lastEvent = playByPlayEvent;
-			if (eventType == PlayByPlayEventType.Shot && num > 0f)
+			if (eventType == PlayByPlayEventType.Shot && !ReliableShotTrackingEnabled)
 			{
-				CancelTurnoverIfShotOccurred(text, num);
+				CancelTurnoverIfShotOccurred(playByPlayEvent);
 			}
 			int num3;
 			switch (outcome)
@@ -683,7 +689,7 @@ public partial class Stats
 			Velocity = Vector3.zero,
 			ForceMagnitude = 0f,
 			Outcome = "pending",
-			Team = ((team == PlayerTeam.Red) ? "Blue" : "Red"),
+			Team = StatTeamLabel(team),
 			TeamInPossession = "",
 			CurrentPlayInPossession = "0",
 			ScoreState = GetScoreState(team),
@@ -705,7 +711,7 @@ public partial class Stats
 			Velocity = Vector3.zero,
 			ForceMagnitude = 0f,
 			Outcome = "pending",
-			Team = ((team == PlayerTeam.Red) ? "Blue" : "Red"),
+			Team = StatTeamLabel(team),
 			TeamInPossession = "",
 			CurrentPlayInPossession = "0",
 			ScoreState = GetScoreState(team),
@@ -729,7 +735,7 @@ public partial class Stats
 			{
 				playerTeam = ((_lastEvent == null || _lastEvent.PlayerTeam <= 0) ? PlayerTeam.Red : ((PlayerTeam)_lastEvent.PlayerTeam));
 			}
-			string teamInPossession = ((playerTeam == PlayerTeam.Red) ? "Blue" : "Red");
+			string teamInPossession = StatTeamLabel(playerTeam);
 			if (_pendingBlueFaceoffOutcome != null)
 			{
 				_pendingBlueFaceoffOutcome.Outcome = ((PlayerTeam.Red == playerTeam) ? "successful" : "failed");
@@ -766,7 +772,7 @@ public partial class Stats
 			if (won)
 			{
 				_ = 2;
-				string teamInPossession = ((winningTeam == PlayerTeam.Red) ? "Blue" : "Red");
+				string teamInPossession = StatTeamLabel(winningTeam);
 				if (_pendingBlueFaceoffOutcome != null)
 				{
 					_pendingBlueFaceoffOutcome.Outcome = ((PlayerTeam.Red == winningTeam) ? "successful" : "failed");
@@ -784,7 +790,7 @@ public partial class Stats
 			else
 			{
 				PlayerTeam playerTeam = ((winningTeam == PlayerTeam.Red) ? PlayerTeam.Blue : PlayerTeam.Red);
-				string teamInPossession2 = ((playerTeam == PlayerTeam.Red) ? "Blue" : "Red");
+				string teamInPossession2 = StatTeamLabel(playerTeam);
 				if (_pendingBlueFaceoffOutcome != null)
 				{
 					_pendingBlueFaceoffOutcome.Outcome = ((PlayerTeam.Red == playerTeam) ? "successful" : "failed");
@@ -828,8 +834,8 @@ public partial class Stats
 				Velocity = Vector3.zero,
 				ForceMagnitude = 0f,
 				Outcome = (won ? "successful" : "failed"),
-				Team = ((team == PlayerTeam.Red) ? "Blue" : "Red"),
-				TeamInPossession = ((!won) ? ((team == PlayerTeam.Red) ? "Red" : "Blue") : ((team == PlayerTeam.Red) ? "Blue" : "Red")),
+				Team = StatTeamLabel(team),
+				TeamInPossession = ((!won) ? StatTeamLabel(TeamFunc.GetOtherTeam(team)) : StatTeamLabel(team)),
 				CurrentPlayInPossession = "0",
 				ScoreState = GetScoreState(team),
 				Timestamp = DateTime.UtcNow
@@ -856,8 +862,8 @@ public partial class Stats
 				Velocity = Vector3.zero,
 				ForceMagnitude = 0f,
 				Outcome = (won ? "successful" : "failed"),
-				Team = ((team == PlayerTeam.Red) ? "Blue" : "Red"),
-				TeamInPossession = ((!won) ? ((team == PlayerTeam.Red) ? "Red" : "Blue") : ((team == PlayerTeam.Red) ? "Blue" : "Red")),
+				Team = StatTeamLabel(team),
+				TeamInPossession = ((!won) ? StatTeamLabel(TeamFunc.GetOtherTeam(team)) : StatTeamLabel(team)),
 				CurrentPlayInPossession = "0",
 				ScoreState = GetScoreState(team),
 				Timestamp = DateTime.UtcNow
@@ -1047,7 +1053,7 @@ public partial class Stats
 		return 0f;
 	}
 
-	private static void CaptureTeamRosterData(PlayByPlayEvent gameEvent)
+	private static void CaptureTeamRosterData(PlayByPlayEvent gameEvent, bool onlyOnIce = false)
 	{
 		try
 		{
@@ -1074,6 +1080,7 @@ public partial class Stats
                 foreach (Player player in players)
                 {
                     if (player == null || !player || (player.Team != playerTeam && player.Team != opposingTeam)) continue;
+                    if (onlyOnIce && (player.Phase != PlayerPhase.Play || !player.IsCharacterSpawned)) continue;
                     string position = GetPlayerPosition(player);
                     int role = position == "C" || position == "LW" || position == "RW" ? 0 : position == "LD" || position == "RD" ? 1 : position == "G" ? 2 : -1;
                     if (role < 0) continue;
@@ -1219,7 +1226,7 @@ public partial class Stats
 
 	private static bool IsEligibleShotForExpectedGoals(PlayByPlayEvent playByPlayEvent, HashSet<string> includedOutcomes)
 	{
-		if (playByPlayEvent == null || playByPlayEvent.EventType != PlayByPlayEventType.Shot)
+		if (playByPlayEvent == null || playByPlayEvent.EventType != PlayByPlayEventType.Shot || !playByPlayEvent.HasReleaseGeometry)
 		{
 			return false;
 		}
@@ -1524,41 +1531,14 @@ public partial class Stats
 		dictionary[goalieSteamId] = value;
 	}
 
-	private static List<(PlayByPlayEvent Event, int Index)> GetOfficialOwnGoalEvents(List<PlayByPlayEvent> orderedEvents)
-	{
-		List<(PlayByPlayEvent Event, int Index)> list = new List<(PlayByPlayEvent Event, int Index)>();
-		if (orderedEvents == null)
-		{
-			return list;
-		}
-		float num = -999f;
-		int num2 = -1;
-		int num3 = int.MinValue;
-		for (int i = 0; i < orderedEvents.Count; i++)
-		{
-			PlayByPlayEvent playByPlayEvent = orderedEvents[i];
-			if (playByPlayEvent == null || playByPlayEvent.EventType != PlayByPlayEventType.OwnGoal)
-			{
-				continue;
-			}
-			if (playByPlayEvent.Period == num2 && playByPlayEvent.PlayerTeam == num3 && Math.Abs(playByPlayEvent.GameTime - num) <= 1.5f)
-			{
-				continue;
-			}
-			list.Add((playByPlayEvent, i));
-			num = playByPlayEvent.GameTime;
-			num2 = playByPlayEvent.Period;
-			num3 = playByPlayEvent.PlayerTeam;
-		}
-		return list;
-	}
-
 	private static int FindBestShotIndexForOfficialGoal(List<PlayByPlayEvent> orderedEvents, GoalInfo goalInfo, HashSet<int> reservedShotIndices)
 	{
 		if (orderedEvents == null || goalInfo == null || string.IsNullOrWhiteSpace(goalInfo.Scorer))
 		{
 			return -1;
 		}
+		if (goalInfo.ShotId != 0)
+			return orderedEvents.FindIndex(e => e.EventType == PlayByPlayEventType.Shot && e.ShotId == goalInfo.ShotId);
 		int num = string.Equals(goalInfo.Team, "Red", StringComparison.OrdinalIgnoreCase) ? ((int)PlayerTeam.Red) : (string.Equals(goalInfo.Team, "Blue", StringComparison.OrdinalIgnoreCase) ? ((int)PlayerTeam.Blue) : 0);
 		int? num2 = null;
 		for (int i = orderedEvents.Count - 1; i >= 0; i--)
@@ -1703,7 +1683,7 @@ public partial class Stats
 			return "goal";
 		}
 		string text = NormalizeShotOutcome(shotEvent.Outcome);
-		if ((ownGoalShotEventIds != null && ownGoalShotEventIds.Contains(shotEvent.EventId)) || string.Equals(text, "goal", StringComparison.OrdinalIgnoreCase))
+		if (ownGoalShotEventIds != null && ownGoalShotEventIds.Contains(shotEvent.EventId))
 		{
 			return "on net";
 		}

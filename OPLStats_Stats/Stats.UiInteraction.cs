@@ -14,6 +14,7 @@ public partial class Stats
     private static IVisualElementScheduledItem _tooltipPositionTask;
     private static IVisualElementScheduledItem _tooltipVisibilityTask;
     private static IVisualElementScheduledItem _teamTooltipSetupTask;
+    private static IVisualElementScheduledItem _scoreboardHandshakeTask;
     private static VisualElement _teamTooltipSetupRoot;
     private static readonly Dictionary<PlayerTeam, Label> _teamTooltipAnchors = new Dictionary<PlayerTeam, Label>();
 
@@ -80,11 +81,57 @@ public partial class Stats
     [HarmonyPatch(typeof(CurrentUIView), "ApplyVisibility")]
     public static class UIView_ApplyVisibility_TooltipCleanup_Patch
     {
-        [HarmonyPostfix]
-        public static void Postfix(CurrentUIView __instance)
+        [HarmonyPrefix]
+        public static void Prefix(CurrentUIView __instance, out bool __state)
         {
-            if (__instance is CurrentUIScoreboard && !__instance.IsVisible)
-                HideVisibleScoreboardTooltips(clearHoveredRows: true);
+            __state = __instance.IsVisible;
         }
+
+        [HarmonyPostfix]
+        public static void Postfix(CurrentUIView __instance, bool __state)
+        {
+            if (!(__instance is CurrentUIScoreboard) || ServerFunc.IsDedicatedServer() || __state == __instance.IsVisible) return;
+            if (__instance.IsVisible)
+            {
+                RefreshClientScoreboardVisibleState("UIView.ApplyVisibility", scheduleFollowUp: false, forceResetTracking: false);
+                StartScoreboardHandshakeRetry(__instance.View);
+            }
+            else
+            {
+                StopScoreboardHandshakeRetry();
+                HideVisibleScoreboardTooltips(clearHoveredRows: true);
+            }
+        }
+    }
+
+    private static void StartScoreboardHandshakeRetry(VisualElement view)
+    {
+        StopScoreboardHandshakeRetry();
+        if (view == null || IsClientStatsUiAuthorized() || _serverStatsCompatibilityDisabled) return;
+        _scoreboardHandshakeTask = view.schedule.Execute(() =>
+        {
+            CurrentUIScoreboard scoreboard = GetUIScoreboard();
+            if (scoreboard == null || !scoreboard.IsVisible || _serverStatsCompatibilityDisabled)
+            {
+                StopScoreboardHandshakeRetry();
+                return;
+            }
+            EnsureClientScoreboardState();
+            if (IsClientStatsUiAuthorized())
+            {
+                ScoreboardModifications(enable: true);
+                StopScoreboardHandshakeRetry();
+            }
+            else if (_askServerForStartupDataCount >= 10)
+            {
+                StopScoreboardHandshakeRetry();
+            }
+        }).Every(1000);
+    }
+
+    private static void StopScoreboardHandshakeRetry()
+    {
+        _scoreboardHandshakeTask?.Pause();
+        _scoreboardHandshakeTask = null;
     }
 }

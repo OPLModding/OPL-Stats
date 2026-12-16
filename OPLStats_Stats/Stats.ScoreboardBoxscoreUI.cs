@@ -101,7 +101,7 @@ public partial class Stats
 		{
 			return;
 		}
-		if (!_hasRegisteredWithNamedMessageHandler || !_serverHasResponded)
+		if (!_hasRegisteredWithNamedMessageHandler || !_serverHasResponded || !_serverSignatureConfirmed)
 		{
 			CustomMessagingManager customMessagingManager = NetworkManager.Singleton.CustomMessagingManager;
 			if (!_hasRegisteredWithNamedMessageHandler || !ReferenceEquals(_registeredNamedMessageHandlerManager, customMessagingManager) || !string.Equals(_registeredNamedMessageHandlerName, "oomtm450_stats_server", StringComparison.Ordinal))
@@ -1631,8 +1631,9 @@ public partial class Stats
 		{
 			return;
 		}
+		Dictionary<Player, VisualElement> playerRows = GetScoreboardPlayerMap();
 		HashSet<string> livePlayers = new HashSet<string>(StringComparer.Ordinal);
-		foreach (KeyValuePair<Player, VisualElement> item in GetScoreboardPlayerMap())
+		foreach (KeyValuePair<Player, VisualElement> item in playerRows)
 		{
 			string steamId = PuckApi.SteamId(item.Key);
 			VisualElement playerRoot = GetScoreboardPlayerRoot(item.Value);

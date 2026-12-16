@@ -254,66 +254,6 @@ public partial class Stats
 		}
 	}
 
-	private static GoalInfo CloneGoalInfo(GoalInfo source)
-	{
-		if (source == null)
-		{
-			return null;
-		}
-		return new GoalInfo
-		{
-			GameTime = source.GameTime,
-			Period = source.Period,
-			Team = source.Team ?? "",
-			Scorer = source.Scorer ?? "",
-			ScorerPosition = source.ScorerPosition ?? "",
-			PrimaryAssist = source.PrimaryAssist,
-			PrimaryAssistPosition = source.PrimaryAssistPosition ?? "",
-			SecondaryAssist = source.SecondaryAssist,
-			SecondaryAssistPosition = source.SecondaryAssistPosition ?? "",
-			GWG = source.GWG
-		};
-	}
-
-	private static PlayByPlayEvent ClonePlayByPlayEvent(PlayByPlayEvent source)
-	{
-		if (source == null)
-		{
-			return null;
-		}
-		return new PlayByPlayEvent
-		{
-			EventId = source.EventId,
-			EventType = source.EventType,
-			GameTime = source.GameTime,
-			Period = source.Period,
-			PlayerSteamId = source.PlayerSteamId ?? "",
-			PlayerName = source.PlayerName ?? "",
-			PlayerTeam = source.PlayerTeam,
-			PlayerPosition = source.PlayerPosition ?? "",
-			PlayerJersey = source.PlayerJersey,
-			PlayerSpeed = source.PlayerSpeed,
-			Zone = source.Zone,
-			Position = source.Position,
-			Velocity = source.Velocity,
-			ForceMagnitude = source.ForceMagnitude,
-			Outcome = source.Outcome ?? "",
-			Flags = source.Flags ?? "",
-			Team = source.Team ?? "",
-			TeamInPossession = source.TeamInPossession ?? "",
-			CurrentPlayInPossession = source.CurrentPlayInPossession ?? "",
-			ScoreState = source.ScoreState ?? "",
-			TeamForwardsSteamID = source.TeamForwardsSteamID ?? "",
-			TeamDefencemenSteamID = source.TeamDefencemenSteamID ?? "",
-			TeamGoalieSteamID = source.TeamGoalieSteamID ?? "",
-			OpposingTeamForwardsSteamID = source.OpposingTeamForwardsSteamID ?? "",
-			OpposingTeamDefencemenSteamID = source.OpposingTeamDefencemenSteamID ?? "",
-			OpposingTeamGoalieSteamID = source.OpposingTeamGoalieSteamID ?? "",
-			Timestamp = source.Timestamp,
-			Xg = source.Xg
-		};
-	}
-
 	private static ExpectedGoalsExportData CloneExpectedGoalsExportData(ExpectedGoalsExportData source)
 	{
 		ExpectedGoalsExportData expectedGoalsExportData = new ExpectedGoalsExportData();

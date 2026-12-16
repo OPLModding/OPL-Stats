@@ -19,11 +19,13 @@ public partial class Stats
 		{
 			try
 			{
-				if (!ServerFunc.IsDedicatedServer() || RulesetModEnabled() || !_logic)
+				if (!ServerFunc.IsDedicatedServer() || !_logic)
 				{
 					return true;
 				}
 				ResolveGoalNotificationParticipants(goalPlayerNetworkObjectReference, assistPlayerNetworkObjectReference, secondAssistPlayerNetworkObjectReference, puckNetworkObjectReference, out var goalPlayer, out var assistPlayer, out var secondAssistPlayer, out var puck);
+				BeginGoalNotification(byTeam, goalPlayer, assistPlayer, secondAssistPlayer, puck);
+				if (RulesetModEnabled()) return true;
 				if (WasGoalRecentlyPreProcessed(byTeam, puck))
 				{
 					return true;
@@ -57,6 +59,7 @@ public partial class Stats
 					return;
 				}
 				ResolveGoalNotificationParticipants(goalPlayerNetworkObjectReference, assistPlayerNetworkObjectReference, secondAssistPlayerNetworkObjectReference, puckNetworkObjectReference, out var goalPlayer, out var assistPlayer, out var secondAssistPlayer, out var puck);
+				CompleteGoalNotification();
 				if (WasGoalHookRecentlyHandled(byTeam, goalPlayer, assistPlayer, secondAssistPlayer, puck))
 				{
 					return;
@@ -429,12 +432,10 @@ public partial class Stats
 			dictionary[text] = Math.Max(0, PuckApi.Goals(item));
 			dictionary2[text] = Math.Max(0, PuckApi.Assists(item));
 		}
-		bool flag = false;
-		if (applyCorrections)
-		{
-			flag = TrimTrackedGoalsToOfficialCounts(dictionary) || flag;
-			flag = TrimTrackedAssistsToOfficialCounts(dictionary2) || flag;
-		}
+		// Totals cannot identify an invalid goal. Scoring/reset hooks reconcile
+		// known episodes; this audit reports ambiguous differences without
+		// deleting the newest goal or stripping unrelated assists.
+		if (applyCorrections) CompleteGoalNotification();
 		Dictionary<string, int> trackedAssistCounts = BuildTrackedAssistCounts();
 		foreach (KeyValuePair<string, int> item2 in dictionary)
 		{
@@ -470,90 +471,6 @@ public partial class Stats
 				}
 			}
 		}
-		if (flag && _expectedGoalsModel != null && _expectedGoalsModel.Enabled)
-		{
-			RefreshLiveExpectedGoalsFromPlayByPlay();
-			FlushPendingStatUpdatesImmediately();
-		}
-	}
-
-	private static bool TrimTrackedGoalsToOfficialCounts(Dictionary<string, int> officialGoalsBySteamId)
-	{
-		bool flag = false;
-		foreach (IGrouping<string, GoalInfo> item in _goals.Where((GoalInfo g) => !string.IsNullOrWhiteSpace(g.Scorer)).GroupBy((GoalInfo g) => g.Scorer, StringComparer.Ordinal).ToList())
-		{
-			if (!officialGoalsBySteamId.TryGetValue(item.Key, out var value))
-			{
-				continue;
-			}
-			int num = item.Count() - value;
-			if (num <= 0)
-			{
-				continue;
-			}
-			foreach (GoalInfo item2 in item.OrderByDescending((GoalInfo g) => g.Period).ThenByDescending((GoalInfo g) => g.GameTime).Take(num).ToList())
-			{
-				_goals.Remove(item2);
-				flag = true;
-				if (TrackingDiagnosticsEnabled())
-				{
-					LogTrackingDiagnostic("goal-audit-correct-goal-" + item.Key, $"Removed duplicate tracked goal for {item.Key} at period={item2.Period}, gameTime={item2.GameTime:0.00}.", minIntervalMilliseconds: 500);
-				}
-			}
-		}
-		return flag;
-	}
-
-	private static bool TrimTrackedAssistsToOfficialCounts(Dictionary<string, int> officialAssistsBySteamId)
-	{
-		bool flag = false;
-		Dictionary<string, int> trackedAssistCounts = BuildTrackedAssistCounts();
-		foreach (KeyValuePair<string, int> item in trackedAssistCounts.ToList())
-		{
-			if (!officialAssistsBySteamId.TryGetValue(item.Key, out var value))
-			{
-				continue;
-			}
-			bool flag2 = false;
-			int num = item.Value - value;
-			if (num <= 0)
-			{
-				continue;
-			}
-			foreach (GoalInfo item2 in _goals.OrderByDescending((GoalInfo g) => g.Period).ThenByDescending((GoalInfo g) => g.GameTime).ToList())
-			{
-				if (num <= 0)
-				{
-					break;
-				}
-				if (string.Equals(item2.SecondaryAssist, item.Key, StringComparison.Ordinal))
-				{
-					item2.SecondaryAssist = null;
-					num--;
-					flag = true;
-					flag2 = true;
-				}
-				if (num > 0 && string.Equals(item2.PrimaryAssist, item.Key, StringComparison.Ordinal))
-				{
-					item2.PrimaryAssist = null;
-					num--;
-					flag = true;
-					flag2 = true;
-				}
-				if (flag2)
-				{
-					NormalizeGoalAssistOrdering(item2);
-				}
-			}
-			if (flag2)
-			{
-				if (TrackingDiagnosticsEnabled())
-				{
-					LogTrackingDiagnostic("goal-audit-correct-assist-" + item.Key, $"Trimmed tracked assists for {item.Key} back to the official total.", minIntervalMilliseconds: 500);
-				}
-			}
-		}
-		return flag;
 	}
 
 	private static Dictionary<string, int> BuildTrackedAssistCounts()

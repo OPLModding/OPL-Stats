@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <LangVersion>12</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Newtonsoft.Json">
+      <HintPath>C:\Program Files (x86)\Steam\steamapps\common\Puck\Puck_Data\Managed\Newtonsoft.Json.dll</HintPath>
+    </Reference>
+    <Compile Include="../../Codebase/LockDictionary.cs" Link="LockDictionary.cs" />
+    <Compile Include="../../Codebase/TrackedList.cs" Link="TrackedList.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.StatEventModels.cs" Link="Stats.StatEventModels.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.StatEventSnapshots.cs" Link="Stats.StatEventSnapshots.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.GoalReconciliation.cs" Link="Stats.GoalReconciliation.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.GoalPlusMinus.cs" Link="Stats.GoalPlusMinus.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.TurnoverTracking.cs" Link="Stats.TurnoverTracking.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.NativeShotCounts.cs" Link="Stats.NativeShotCounts.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.ShotCreditTransfer.cs" Link="Stats.ShotCreditTransfer.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.StableBoxscoreCounts.cs" Link="Stats.StableBoxscoreCounts.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.Corsi.cs" Link="Stats.Corsi.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.TeamIdentity.cs" Link="Stats.TeamIdentity.cs" />
+    <Compile Include="../../OPLStats_Stats/Stats.TeamExportFields.cs" Link="Stats.TeamExportFields.cs" />
+    <Compile Include="GameStubs.cs" />
+    <Compile Include="ArchiveFixtures.cs" />
+    <Compile Include="Program.cs" />
+  </ItemGroup>
+</Project>

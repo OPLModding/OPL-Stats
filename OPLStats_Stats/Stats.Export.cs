@@ -114,11 +114,11 @@ public partial class Stats
                 Directory.CreateDirectory(text);
 			StringBuilder stringBuilder = new StringBuilder();
 			stringBuilder.AppendLine("sep=,");
-			stringBuilder.AppendLine("gameReferenceId,id,period,gameTime,team,teamInPossession,currentPlayInPossession,scoreState,name,zone,outcome,flags,xCoord,yCoord,zCoord,playerJersey,playerPosition,playerName,forcemagnitude,PlayerSpeed,PuckVelocity,playerReferenceSteamID,teamForwardsSteamID,teamDefencemenSteamID,teamGoalieSteamID,opposingTeamForwardsSteamID,opposingTeamDefencemenSteamID,opposingTeamGoalieSteamID,xg");
+			stringBuilder.AppendLine("gameReferenceId,id,period,gameTime,team,teamInPossession,currentPlayInPossession,scoreState,name,zone,outcome,flags,xCoord,yCoord,zCoord,playerJersey,playerPosition,playerName,forcemagnitude,PlayerSpeed,PuckVelocity,playerReferenceSteamID,teamForwardsSteamID,teamDefencemenSteamID,teamGoalieSteamID,opposingTeamForwardsSteamID,opposingTeamDefencemenSteamID,opposingTeamGoalieSteamID,xg,shotId,goalId,hasReleaseGeometry,exportSchemaVersion");
 			int num2 = 0;
 			foreach (PlayByPlayEvent playByPlayEvent2 in list)
 			{
-				stringBuilder.AppendLine(string.Join(",", text2, num2++, playByPlayEvent2.Period, playByPlayEvent2.GameTime.ToString("F3"), CsvEscape(playByPlayEvent2.Team), CsvEscape(playByPlayEvent2.TeamInPossession), CsvEscape(playByPlayEvent2.CurrentPlayInPossession), CsvEscape(playByPlayEvent2.ScoreState), GetEventName(playByPlayEvent2.EventType), GetEventZoneString(playByPlayEvent2.Zone), CsvEscape(playByPlayEvent2.Outcome), CsvEscape(playByPlayEvent2.Flags), playByPlayEvent2.Position.x.ToString("F1"), playByPlayEvent2.Position.y.ToString("F1"), playByPlayEvent2.Position.z.ToString("F1"), playByPlayEvent2.PlayerJersey.ToString(), CsvEscape(playByPlayEvent2.PlayerPosition), CsvEscape(playByPlayEvent2.PlayerName), playByPlayEvent2.ForceMagnitude.ToString("F2"), (playByPlayEvent2.PlayerSpeed * 3.6f).ToString("F1"), playByPlayEvent2.Velocity.magnitude.ToString("F2"), CsvEscape(playByPlayEvent2.PlayerSteamId), playByPlayEvent2.TeamForwardsSteamID, playByPlayEvent2.TeamDefencemenSteamID, playByPlayEvent2.TeamGoalieSteamID, playByPlayEvent2.OpposingTeamForwardsSteamID, playByPlayEvent2.OpposingTeamDefencemenSteamID, playByPlayEvent2.OpposingTeamGoalieSteamID, playByPlayEvent2.Xg.ToString("0.####", CultureInfo.InvariantCulture)));
+				stringBuilder.AppendLine(string.Join(",", text2, num2++, playByPlayEvent2.Period, playByPlayEvent2.GameTime.ToString("F3"), CsvEscape(playByPlayEvent2.Team), CsvEscape(playByPlayEvent2.TeamInPossession), CsvEscape(playByPlayEvent2.CurrentPlayInPossession), CsvEscape(playByPlayEvent2.ScoreState), GetEventName(playByPlayEvent2.EventType), GetEventZoneString(playByPlayEvent2.Zone), CsvEscape(playByPlayEvent2.Outcome), CsvEscape(playByPlayEvent2.Flags), playByPlayEvent2.Position.x.ToString("F1"), playByPlayEvent2.Position.y.ToString("F1"), playByPlayEvent2.Position.z.ToString("F1"), playByPlayEvent2.PlayerJersey.ToString(), CsvEscape(playByPlayEvent2.PlayerPosition), CsvEscape(playByPlayEvent2.PlayerName), playByPlayEvent2.ForceMagnitude.ToString("F2"), (playByPlayEvent2.PlayerSpeed * 3.6f).ToString("F1"), playByPlayEvent2.Velocity.magnitude.ToString("F2"), CsvEscape(playByPlayEvent2.PlayerSteamId), playByPlayEvent2.TeamForwardsSteamID, playByPlayEvent2.TeamDefencemenSteamID, playByPlayEvent2.TeamGoalieSteamID, playByPlayEvent2.OpposingTeamForwardsSteamID, playByPlayEvent2.OpposingTeamDefencemenSteamID, playByPlayEvent2.OpposingTeamGoalieSteamID, playByPlayEvent2.Xg.ToString("0.####", CultureInfo.InvariantCulture), playByPlayEvent2.ShotId.ToString(CultureInfo.InvariantCulture), playByPlayEvent2.GoalId.ToString(CultureInfo.InvariantCulture), playByPlayEvent2.HasReleaseGeometry ? "true" : "false", ExportSchemaVersion.ToString(CultureInfo.InvariantCulture)));
 			}
 			File.WriteAllText(text4, stringBuilder.ToString(), Encoding.UTF8);
             }, error => {
@@ -223,6 +223,8 @@ public partial class Stats
 		float num = snapshot?.PlayByPlayEvents?.FirstOrDefault((PlayByPlayEvent e) => e.EventType == PlayByPlayEventType.GameEnd)?.GameTime ?? (snapshot?.PlayByPlayEvents?.Count > 0 ? snapshot.PlayByPlayEvents.Max((PlayByPlayEvent e) => e.GameTime) : 0f);
 		Dictionary<string, object> payload = new Dictionary<string, object>
 		{
+			{ "exportSchemaVersion", ExportSchemaVersion },
+			{ "teamLabelConvention", "native" },
 			{ "players", list },
 			{
 				"expectedGoalsModel",
@@ -240,44 +242,16 @@ public partial class Stats
 				"teamStats",
 				new Dictionary<string, object>
 				{
-					{ "blueTeamSogs", redTeam.ShotsOnGoal },
-					{ "blueTeamSogsAg", blueTeam.ShotsOnGoal },
-					{ "blueTeamPasses", redTeam.Passes },
-					{ "blueTeamPassesAg", blueTeam.Passes },
-					{ "blueFaceoffsWon", redTeam.FaceoffWins },
-					{ "blueFaceoffsLost", Math.Max(0, redTeam.FaceoffTotal - redTeam.FaceoffWins) },
-					{ "blueTakeaways", redTeam.Takeaways },
-					{ "blueTurnovers", redTeam.Giveaways },
-					{ "blueTeamBlocks", blueTeam.Blocks },
-					{ "blueTeamBlocksAg", redTeam.Blocks },
-					{ "blueDZExits", redTeam.ZoneExits },
-					{ "blueDZExitsAllowed", blueTeam.ZoneExits },
-					{ "blueOZEntries", redTeam.ZoneEntries },
-					{ "blueOZEntriesAllowed", blueTeam.ZoneEntries },
-					{ "blueTeamPossessionTime", redTeam.PossessionTimeSeconds },
-					{ "blueTeamPossessionTimeAg", blueTeam.PossessionTimeSeconds },
-					{ "redTeamSogs", blueTeam.ShotsOnGoal },
-					{ "redTeamSogsAg", redTeam.ShotsOnGoal },
-					{ "redTeamPasses", blueTeam.Passes },
-					{ "redTeamPassesAg", redTeam.Passes },
-					{ "redFaceoffsWon", blueTeam.FaceoffWins },
-					{ "redFaceoffsLost", Math.Max(0, blueTeam.FaceoffTotal - blueTeam.FaceoffWins) },
-					{ "redTakeaways", blueTeam.Takeaways },
-					{ "redTurnovers", blueTeam.Giveaways },
-					{ "redTeamBlocks", redTeam.Blocks },
-					{ "redTeamBlocksAg", blueTeam.Blocks },
-					{ "redDZExits", blueTeam.ZoneExits },
-					{ "redDZExitsAllowed", redTeam.ZoneExits },
-					{ "redOZEntries", blueTeam.ZoneEntries },
-					{ "redOZEntriesAllowed", redTeam.ZoneEntries },
-					{ "redTeamPossessionTime", blueTeam.PossessionTimeSeconds },
-					{ "redTeamPossessionTimeAg", redTeam.PossessionTimeSeconds },
 					{
 						"goals",
 						(snapshot?.Goals ?? new List<GoalInfo>()).OrderBy((GoalInfo g) => g.Period).ThenBy((GoalInfo g) => g.GameTime).Select(delegate(GoalInfo g)
 						{
 							return new
 							{
+								goalId = g.GoalId,
+								shotId = g.ShotId,
+								confirmationSource = g.ConfirmationSource,
+								ownGoal = string.IsNullOrWhiteSpace(g.Scorer),
 								gameTime = g.GameTime,
 								period = g.Period,
 								team = g.Team,
@@ -309,6 +283,8 @@ public partial class Stats
 				}
 			}
 		};
+		var teamTotals = (Dictionary<string, object>)payload["teamStats"];
+		foreach (var pair in BuildTeamStatFields(redTeam, blueTeam)) teamTotals.Add(pair.Key, pair.Value);
 		Dictionary<string, object> networkPerformance = BuildBundledNetworkPerformancePayload();
 		if (networkPerformance != null)
 		{
@@ -439,6 +415,7 @@ public partial class Stats
 				dictionary["bodySaves"] = item.BodySaves;
 				dictionary["padSaves"] = item.PadSaves;
 				dictionary["stickSaves"] = item.StickSaves;
+				dictionary["unclassifiedSaves"] = Math.Max(0, item.Saves - item.BodySaves - item.PadSaves - item.StickSaves);
 				if (flag)
 				{
 					dictionary["xga"] = Math.Round(item.Xga, 4);

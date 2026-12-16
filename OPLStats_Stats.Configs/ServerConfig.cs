@@ -30,6 +30,10 @@ public class ServerConfig : IConfig, ISubConfig
 
 	public bool TrackingDiagnosticLogging { get; set; } = false;
 
+	public bool EnableReliableShotTracking { get; set; } = true;
+
+	public float SogTolerance { get; set; } = ShotOpeningGeometry.DefaultTolerance;
+
 	public int TrackingDiagnosticCooldownMilliseconds { get; set; } = 1500;
 
 	public bool EnableExportLimit { get; set; } = true;
@@ -94,6 +98,7 @@ public class ServerConfig : IConfig, ISubConfig
 		}
 		OldServerConfig oldServerConfig = oldConfig as OldServerConfig;
 		ServerConfig serverConfig = new ServerConfig();
+		SogTolerance = ShotOpeningGeometry.NormalizeTolerance(SogTolerance);
 		if (GoalieRadius == oldServerConfig.GoalieRadius)
 		{
 			GoalieRadius = serverConfig.GoalieRadius;

@@ -133,6 +133,7 @@ public partial class Stats
     private static void GoalCollectionChanged(GoalInfo item, bool added)
     {
         if (item != null) item.IsTracked = added;
+        if (item != null && !added) RemoveLinkedGoalRecords(item);
         MarkAnalyticsChanged(float.NegativeInfinity);
     }
 }
