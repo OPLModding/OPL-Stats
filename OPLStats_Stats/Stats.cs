@@ -46,12 +46,12 @@ public partial class Stats : IPuckPlugin
 		if (_shootoutEventsConnected)
 		{
 			_shootoutEventConnectionAttemptLogged = false;
-			Logging.Log("Connected to PoncePuck B1572 shootout telemetry.", ServerConfig, bypassConfig: true);
+			Logging.Log("Connected to PoncePuck B1692 shootout telemetry.", ServerConfig, bypassConfig: true);
 		}
 		else if (!_shootoutEventConnectionAttemptLogged)
 		{
 			_shootoutEventConnectionAttemptLogged = true;
-			Logging.Log("Shootout telemetry is not available yet; DomaStats will retry the B1572 shootout connection.", ServerConfig, bypassConfig: true);
+			Logging.Log("Shootout telemetry is not available yet; DomaStats will retry the B1692 shootout connection.", ServerConfig, bypassConfig: true);
 		}
 	}
 

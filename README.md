@@ -35,11 +35,11 @@ dotnet build DomaStatsBranch.csproj -c Release -p:DeployOnBuild=true
 
 The deployment target copies the plugin DLL and `xg_model.json` to the configured Puck plugins directory. The game should be closed before replacing a loaded plugin.
 
-For a B1572 Workshop upload, deploy into the content folder's `B1572` subdirectory by setting `PluginDeployDir` to that subdirectory. Keep `DomaStatsBranch.dll` and `xg_model.json` together there. Puck uses the `B1572` directory name to declare compatibility with B1572 hotfix builds, including B1572.4.
+For a B1692 Workshop upload, deploy into the content folder's `B1692` subdirectory by setting `PluginDeployDir` to that subdirectory. Keep `DomaStatsBranch.dll` and `xg_model.json` together there. Puck uses the `B1692` directory name to declare compatibility with the B1692 build.
 
 ## Hit tracking
 
-Hits are counted once per knockdown during live play on a dedicated server. A player remains down while either `HasSlipped` or `HasFallen` is true; standing up permits another hit. On B1572, `HasFallen` is a property, so the state helpers read the current game API directly. With OPLSkating's legacy body hits enabled, repeat tackles may extend a knockdown without awarding another OPL Stats hit. Puck's native counter can count those repeat tackles separately.
+Hits are counted once per knockdown during live play on a dedicated server. A player remains down while either `HasSlipped` or `HasFallen` is true; standing up permits another hit. On B1692, `HasFallen` is a property, so the state helpers read the current game API directly. With OPLSkating's legacy body hits enabled, repeat tackles may extend a knockdown without awarding another OPL Stats hit. Puck's native counter can count those repeat tackles separately.
 
 Run the hit-state regression checks against the production helpers and installed game API:
 

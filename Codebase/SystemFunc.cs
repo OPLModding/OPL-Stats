@@ -216,7 +216,7 @@ public static class SystemFunc
 
 	public static bool GetHasFallen(PlayerBody body)
 	{
-		// B1572 exposes HasFallen as a property; a field lookup silently returns false.
+		// B1692 exposes HasFallen as a property; a field lookup silently returns false.
 		return body != null && body.HasFallen;
 	}
 
